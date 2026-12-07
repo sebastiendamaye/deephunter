@@ -1,0 +1,5 @@
+{% if analytic.run_daily %}{% if analytic.run_daily_lock %}<img src="/static/images/lock.png" width="20" />{% else %}<img src="/static/admin/img/icon-yes.svg" />{% endif %}{% else %}<img src="/static/admin/img/icon-no.svg" />{% endif %}
+{% if analytic.expiration_date %}{% with days_left=analytic.expiration_days_left %}
+<i class="fa fa-hourglass-half expiration expiration-{{ analytic.expiration_state }}"
+   title="{% if days_left < 0 %}Expired after {{ analytic.expiration_date|date:'Y-m-d' }}{% elif days_left == 0 %}Hunted until {{ analytic.expiration_date|date:'Y-m-d' }} (last day){% else %}Hunted until {{ analytic.expiration_date|date:'Y-m-d' }} ({{ days_left }} day{{ days_left|pluralize }} left){% endif %}"></i>
+{% endwith %}{% endif %}

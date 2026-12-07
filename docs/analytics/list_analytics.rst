@@ -25,7 +25,7 @@ This shows the list of threat hunting analytics available in the DeepHunter data
 - **Category**: Category of the analytic
 - **Confidence**: the confidence indicator (CRIT, HIGH, MED, LOW) tells how much you can trust the analytic. If it tends to output many "false positives", the confidence will likely be "LOW". On the other hand, a confidence of "CRIT" means that all matching events are real alerts.
 - **Relevance**: The relevance (CRIT, HIGH, MED, LOW) tells how bad it is for your organization if events match the threat hunting analytic, independantly from the confidence. Understand it as the "impact". It may happen that you have an analytic that matches many events, only some of which are interesting/relevant. However, you may still want to keep this rule as matches may indicate a sign of compromise. In this case, the rule may have a low confidence, with a critical relevance.
-- **Run daily**: Flag indicating if the analytic is run daily (via the campaigns cron job). Remember that DeepHunter is a repository storing all threat hunting analytics, but not all of them may need to be automated. This flag is automatically refreshed every 10 seconds.
+- **Run daily**: Flag indicating if the analytic is run daily (via the campaigns cron job). Remember that DeepHunter is a repository storing all threat hunting analytics, but not all of them may need to be automated. This flag is automatically refreshed every 10 seconds. A lock icon replaces the flag when ``run_daily_lock`` is set. An hourglass icon is shown next to the flag when an `expiration date <../intro.html#expiration-date>`_ is set: gray, orange (expires within 7 days) or red (expired). Hover over the icon to see the expiration date.
 - **Create rule**: Flag indicating if the analytic has a matching rule in the remote data lake. When you modify an analytic in DeepHunter, it will also update the remote corresponding rule. Deleting or archiving a threat hunting analytic associated to a rule will automatically delete the rule in the remote data lake (an archived analytic gets its rule re-created when it is restored). Notice that the remote rules will have their name based on the threat hunting analytic in DeepHunter. For that reason, a best practice is to name all of your analytics using characters in ``a-z``, ``0-9`` and replace spaces with ``_``.
 - **Dyn query**: Flag that indicates if the analytic is `static or dynamic <intro.html#static-vs-dynamic-analytics>`_.
 - **Maxhosts count**: Counts how many times ``CAMPAIGN_MAX_HOSTS_THRESHOLD`` is reached. This counter is used (check ``ON_MAXHOSTS_REACHED``) to automatically remove threat hunting analytics from future campaigns and/or delete associated statistics.
@@ -56,6 +56,8 @@ List of applied filters. Click on the cross sign to remove a specific filter.
 Available filters
 *****************
 The list of all possible filters, broken down into sections. Expand a section and select a filter. It will be immediately added to the list of selected filters and the page will refresh. You can add as many filters as you want. Filters from the same section are applied as a list of values (for example, if you select "Windows" and "Linux" as "Target OS", it will show the list of threat hunting analytics that cover "Windows" or "Linux").
+
+In the **Flags** section, the **Expiration date** filter lists analytics that have an expiration date, expire within 7 days, have expired, or have no expiration date.
 
 .. image:: ../img/analytics_filters_available.png
   :alt: analytics filters available

@@ -376,6 +376,17 @@
 
         <div class="form-section-container">
             <div>
+                <label for="{{ form.expiration_date.id_for_label }}" class="margin">{{ form.expiration_date.label }}</label>
+            </div>
+            <div>
+                <div>{{ form.expiration_date.errors }}</div>
+                <div>{{ form.expiration_date }}</div>
+                <div class="helptext">{{ form.expiration_date.help_text }}</div>
+            </div>
+        </div>
+
+        <div class="form-section-container">
+            <div>
                 <label for="{{ form.dynamic_query.id_for_label }}" class="margin">{{ form.dynamic_query.label }}</label>
             </div>
             <div>

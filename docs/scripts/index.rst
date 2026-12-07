@@ -21,6 +21,7 @@ List of scripts
    backup
    campaign
    delete_notifications
+   expiration
    mitre_consistency_check
    optimize_db
    orchestrator

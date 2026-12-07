@@ -57,6 +57,13 @@ ANALYTICS_PER_PAGE = 50
 DAYS_BEFORE_REVIEW = 30  # Number of days before an analytic is considered for review
 DISABLE_ANALYTIC_ON_REVIEW = False  # Disable analytics with status 'REVIEW'
 
+# Actions applied to analytics once their (optional) expiration date is reached.
+# Expired analytics are always unlocked and removed from campaigns (run_daily unset).
+# STATUS: status applied to expired analytics ('ARCH', 'PENDING' or 'REVIEW')
+ON_ANALYTIC_EXPIRATION = {
+    "STATUS": "ARCH"
+}
+
 # Automatically regenerate stats when analytic query field is changed
 AUTO_STATS_REGENERATION = True
 

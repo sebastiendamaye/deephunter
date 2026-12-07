@@ -46,6 +46,11 @@
 		<div class="ml40">
 			<b>Repo: </b>{% if analytic.repo %}{{ analytic.repo.name }}{% else %}-{% endif %}
 		</div>
+		<div class="ml40">
+			<b>Expiration date: </b>{% if analytic.expiration_date %}{% with days_left=analytic.expiration_days_left %}{{ analytic.expiration_date|date:'Y-m-d' }}
+				<span class="expiration expiration-{{ analytic.expiration_state }}">{% if days_left < 0 %}(expired: no longer hunted){% elif days_left == 0 %}(hunted until this date: last day){% else %}(hunted until this date: {{ days_left }} day{{ days_left|pluralize }} left){% endif %}</span>
+			{% endwith %}{% else %}-{% endif %}
+		</div>
 
 		<h1>DESCRIPTION</h1>
 		<div class="description" hx-get="/qm/edit_description_initial/{{ analytic.id }}/" hx-trigger="load"></div>

@@ -1,6 +1,6 @@
 from django.conf import settings
 from datetime import datetime, timedelta
-from qm.models import Campaign, Analytic, Snapshot, Endpoint, TasksStatus, CampaignCompletion
+from qm.models import Campaign, Analytic, Snapshot, Endpoint, TasksStatus, CampaignCompletion, EXPIRATION_RESTORE_STATUSES
 from connectors.models import Connector
 from django.shortcuts import get_object_or_404
 import numpy as np
@@ -132,7 +132,11 @@ def run_campaign(campaigndate=None, debug=False, celery=False):
     campaign.save()
     
     # List of analytics with the run_daily flag but not archived
-    analytics = Analytic.objects.filter(run_daily=True).exclude(status='ARCH')
+    # FR #369 - Expired analytics are excluded (safety net, they are normally already disabled by the expiration script).
+    # The expiration date is inclusive: an analytic still runs for a detection date equal to its expiration date.
+    analytics = (Analytic.objects.filter(run_daily=True)
+                 .exclude(status='ARCH')
+                 .exclude(expiration_date__lt=from_date.date()))
     # Counted once: failed analytics lose their run_daily flag during the campaign, which would skew the progress
     nb_analytics = analytics.count()
 
@@ -407,6 +411,15 @@ def get_available_statuses(analytic, edit=False):
                 "ARCH": "Archive",
                 }
     
+    # FR #369 - An analytic with an expiration date in the past cannot be made active again from the status button:
+    # its expiration date must be updated first (edit form). In edit mode, choices are kept: the form validation
+    # shows a message if the expiration date is not updated.
+    if not edit and analytic.is_expiration_date_past:
+        statuses = {
+            k: v for k, v in statuses.items()
+            if k.split('_')[0] not in EXPIRATION_RESTORE_STATUSES or k.split('_')[0] == analytic.status
+        }
+
     return statuses
 
 def find_sha_by_parent_sha(parent_sha, branch='main', per_page=100):

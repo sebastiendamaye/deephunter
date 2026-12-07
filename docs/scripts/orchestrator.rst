@@ -7,6 +7,7 @@ Description
 The ``orchestrator.sh`` script is a launcher for running:
 
 - "dynamic" threat hunting analytics (e.g., `vulnerable_driver_name_detected_loldriver.py <vulnerable_driver_name_detected_loldriver.html>`_),
+- `expiration.py <expiration.html>`_ (must run before the campaign),
 - `campaign.sh <campaign.html>`_, and
 - `review.py <review.html>`_.
 
@@ -18,6 +19,7 @@ Below is the code of this launcher:
     source /data/venv/bin/activate
     cd /data/deephunter/
     /data/venv/bin/python3 manage.py runscript vulnerable_driver_name_detected_loldriver
+    /data/venv/bin/python3 manage.py runscript expiration
     /data/venv/bin/python3 manage.py runscript campaign
     /data/venv/bin/python3 manage.py runscript review
     deactivate

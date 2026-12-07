@@ -8,6 +8,8 @@ from simple_history.admin import SimpleHistoryAdmin
 from django.conf import settings
 from datetime import datetime, timedelta
 from django.contrib import messages
+from django import forms
+from .models import get_expiration_error, EXPIRATION_RESTORE_STATUSES
 from django.contrib.auth import get_user_model
 from django.db import models
 
@@ -165,12 +167,27 @@ class CategoryFilter(admin.SimpleListFilter):
         return queryset.filter(q)
 
 
+class AnalyticAdminForm(forms.ModelForm):
+    # FR #369 - Same expiration date validation as the web UI and the API
+    def clean(self):
+        cleaned_data = super().clean()
+        error = get_expiration_error(
+            self.instance if self.instance.pk else None,
+            cleaned_data.get('expiration_date'),
+            cleaned_data.get('status', self.instance.status),
+        )
+        if error:
+            self.add_error('expiration_date', error)
+        return cleaned_data
+
+
 class AnalyticAdmin(SimpleHistoryAdmin):
+    form = AnalyticAdminForm
     list_display = ('name', 'created_by', 'status', 'category', 'confidence', 'relevance', 'run_daily',
-                    'run_daily_lock', 'create_rule', 'dynamic_query', 'analyticmeta__query_error', 'analyticmeta__query_error_date', 'analyticmeta__maxhosts_count',
+                    'run_daily_lock', 'expiration_date', 'create_rule', 'dynamic_query', 'analyticmeta__query_error', 'analyticmeta__query_error_date', 'analyticmeta__maxhosts_count',
                     'connector', 'query', 'analyticmeta__last_time_seen', 'repo')
     list_filter = ['repo', 'status', NotStatusFilter, CreatedByFilter, CategoryFilter, 'confidence', 'relevance', 'run_daily',
-                   'run_daily_lock', 'create_rule', MaxHostsCountFilter, 'dynamic_query', 'analyticmeta__query_error', 'analyticmeta__query_error_date',
+                   'run_daily_lock', 'expiration_date', 'create_rule', MaxHostsCountFilter, 'dynamic_query', 'analyticmeta__query_error', 'analyticmeta__query_error_date',
                    'analyticmeta__last_time_seen', MitreTechniquesFilter, 'mitre_techniques__mitre_tactic', 'threats__name', 'actors__name',
                    'actors__source_country', 'target_os', 'tags__name', 'connector', 'vulnerabilities',
                    HitsLastCampaignFilter, AlreadySeenFilter]
@@ -192,39 +209,46 @@ class AnalyticAdmin(SimpleHistoryAdmin):
             obj.created_by = request.user
         return super().save_model(request, obj, form, change)
 
-    def _update_status(self, queryset, status):
+    def _update_status(self, queryset, status, request=None):
         # Bug #371 - save each analytic instead of using queryset.update(), so that signals are triggered
         # (remote rule deletion/creation, run_daily flag, next review date, history)
         updated_count = 0
+        skipped = []
         for analytic in queryset:
             if analytic.status != status:
+                # FR #369 - expired analytics cannot be made active again: their expiration date must be updated first
+                if status in EXPIRATION_RESTORE_STATUSES and analytic.is_expiration_date_past:
+                    skipped.append(analytic.name)
+                    continue
                 analytic.status = status
                 analytic.save()
                 updated_count += 1
+        if skipped and request is not None:
+            self.message_user(request, f"{len(skipped)} expired analytics skipped (update their expiration date first): {', '.join(skipped)}", messages.WARNING)
         return updated_count
 
     def update_status_draft(self, request, queryset):
-        updated_count = self._update_status(queryset, 'DRAFT')
+        updated_count = self._update_status(queryset, 'DRAFT', request)
         self.message_user(request, f"{updated_count} analytics updated to DRAFT status.", messages.SUCCESS)
     update_status_draft.short_description = "Mark selected entries as DRAFT"
 
     def update_status_pub(self, request, queryset):
-        updated_count = self._update_status(queryset, 'PUB')
+        updated_count = self._update_status(queryset, 'PUB', request)
         self.message_user(request, f"{updated_count} analytics updated to PUB status.", messages.SUCCESS)
     update_status_pub.short_description = "Mark selected entries as PUB"
 
     def update_status_review(self, request, queryset):
-        updated_count = self._update_status(queryset, 'REVIEW')
+        updated_count = self._update_status(queryset, 'REVIEW', request)
         self.message_user(request, f"{updated_count} analytics updated to REVIEW status.", messages.SUCCESS)
     update_status_review.short_description = "Mark selected entries as REVIEW"
 
     def update_status_arch(self, request, queryset):
-        updated_count = self._update_status(queryset, 'ARCH')
+        updated_count = self._update_status(queryset, 'ARCH', request)
         self.message_user(request, f"{updated_count} analytics updated to ARCH status.", messages.SUCCESS)
     update_status_arch.short_description = "Mark selected entries as ARCH"
 
     def update_status_pending(self, request, queryset):
-        updated_count = self._update_status(queryset, 'PENDING')
+        updated_count = self._update_status(queryset, 'PENDING', request)
         self.message_user(request, f"{updated_count} analytics updated to PENDING status.", messages.SUCCESS)
     update_status_pending.short_description = "Mark selected entries as PENDING"
 
@@ -336,4 +360,4 @@ admin.site.register(Endpoint, EndpointAdmin)
 admin.site.register(TasksStatus, TasksStatusAdmin)
 admin.site.register(Category, CategoryAdmin)
 admin.site.register(SavedSearch, SavedSearchAdmin)
-admin.site.register(CampaignCompletion, CampaignCompletionAdmin)
+admin.site.register(CampaignCompletion, CampaignCompletionAdmin)

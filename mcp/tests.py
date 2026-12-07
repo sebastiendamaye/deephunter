@@ -33,3 +33,45 @@ class AnalyticReferenceSerializationTests(unittest.TestCase):
             mock_patch.call_args[0][1]["references"],
             "https://example.com/one\nhttps://example.com/two",
         )
+
+
+class AnalyticSchedulingAndExpirationTests(unittest.TestCase):
+    """FR #369 - run_daily, run_daily_lock and expiration_date are exposed by the MCP tools"""
+
+    def test_create_analytic_sends_scheduling_fields(self):
+        with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
+            mcp_module.create_analytic(
+                name="IOC analytic",
+                connector="sentinelone",
+                query="dst.ip.address = '203.0.113.10'",
+                run_daily=True,
+                run_daily_lock=True,
+                expiration_date="2026-12-31",
+            )
+        payload = mock_post.call_args[0][1]
+        self.assertIs(payload["run_daily"], True)
+        self.assertIs(payload["run_daily_lock"], True)
+        self.assertEqual(payload["expiration_date"], "2026-12-31")
+
+    def test_create_analytic_omits_unset_scheduling_fields(self):
+        with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
+            mcp_module.create_analytic(name="Test", connector="sentinelone", query="x")
+        payload = mock_post.call_args[0][1]
+        for key in ("run_daily", "run_daily_lock", "expiration_date"):
+            self.assertNotIn(key, payload)
+
+    def test_update_analytic_sends_false_flags(self):
+        with mock.patch.object(mcp_module, "_patch", return_value={"ok": True}) as mock_patch:
+            mcp_module.update_analytic(analytic_id=42, run_daily=False, run_daily_lock=False)
+        self.assertEqual(mock_patch.call_args[0][1], {"run_daily": False, "run_daily_lock": False})
+
+    def test_update_analytic_clears_expiration_date(self):
+        with mock.patch.object(mcp_module, "_patch", return_value={"ok": True}) as mock_patch:
+            mcp_module.update_analytic(analytic_id=42, clear_expiration_date=True)
+        self.assertEqual(mock_patch.call_args[0][1], {"expiration_date": None})
+
+    def test_update_analytic_rejects_date_and_clear_together(self):
+        with mock.patch.object(mcp_module, "_patch") as mock_patch:
+            with self.assertRaises(ValueError):
+                mcp_module.update_analytic(analytic_id=42, expiration_date="2026-12-31", clear_expiration_date=True)
+        mock_patch.assert_not_called()

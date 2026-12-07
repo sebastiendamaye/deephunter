@@ -217,6 +217,25 @@ DISABLE_ANALYTIC_ON_REVIEW
 	
 	DISABLE_ANALYTIC_ON_REVIEW = False
 
+ON_ANALYTIC_EXPIRATION
+**********************
+
+- **Type**: dictionary, with following key: ``STATUS``: string (``ARCH``, ``PENDING`` or ``REVIEW``).
+- **Description**: Actions applied to analytics once their optional `expiration date <intro.html#expiration-date>`_ is reached (e.g., IOC-based analytics). Expired analytics are always unlocked (``run_daily_lock`` unset) and removed from the campaigns (``run_daily`` unset), and their status is set to ``STATUS``. With ``ARCH`` (default), the remote rule is also deleted if the ``create_rule`` flag is set. If the setting is missing or ``STATUS`` is invalid, ``ARCH`` is used.
+
+.. note::
+
+	Unlike the ``ON_MAXHOSTS_REACHED`` actions, the expiration also applies to analytics that have the ``run_daily_lock`` flag set.
+
+- **Example**:
+
+.. code-block:: python
+
+	# Actions applied to analytics once their (optional) expiration date is reached
+	ON_ANALYTIC_EXPIRATION = {
+		"STATUS": "ARCH"
+	}
+
 AUTO_STATS_REGENERATION
 ***********************
 

@@ -209,6 +209,9 @@ def create_analytic(
     references: list[str] | None = None,
     notes: str | None = None,
     emulation_validation: str | None = None,
+    run_daily: bool | None = None,
+    run_daily_lock: bool | None = None,
+    expiration_date: str | None = None,
 ) -> dict:
     """Create a new analytic.
 
@@ -241,6 +244,17 @@ def create_analytic(
     - notes: free-text analyst notes (e.g. triage / investigation guidance).
     - emulation_validation: how to emulate the behavior and validate that the
       analytic fires (Markdown syntax).
+    - run_daily: include the analytic in the daily campaigns.
+    - run_daily_lock: protect the analytic from being automatically removed
+      from campaigns (max-hosts threshold). Setting it forces run_daily=True.
+    - expiration_date: optional last day of detection, 'YYYY-MM-DD',
+      inclusive (events of that day are still hunted), e.g. for IOC-based
+      analytics. It must be today or later. Once expired, the analytic is
+      automatically unlocked, removed from campaigns (run_daily unset) and its
+      status is updated (ARCH by default, which also deletes its remote rule
+      and hides it from the API). Locking an analytic with an expiration date
+      is allowed: the expiration overrides the lock.
+      Server defaults: run_daily=True, run_daily_lock=False, no expiration date.
 
     Requires the `qm.add_analytic` permission (plus `qm.view_tag` when `tags`
     is given, and `qm.add_tag` if any new tag needs to be created). Creating an analytic triggers the same server-side
@@ -273,6 +287,9 @@ def create_analytic(
         ("references", "\n".join(references) if references is not None else None),
         ("notes", notes),
         ("emulation_validation", emulation_validation),
+        ("run_daily", run_daily),
+        ("run_daily_lock", run_daily_lock),
+        ("expiration_date", expiration_date),
     ):
         if value is not None:
             payload[key] = value
@@ -300,6 +317,10 @@ def update_analytic(
     vulnerabilities: list[str] | None = None,
     references: list[str] | None = None,
     emulation_validation: str | None = None,
+    run_daily: bool | None = None,
+    run_daily_lock: bool | None = None,
+    expiration_date: str | None = None,
+    clear_expiration_date: bool = False,
 ) -> dict:
     """Modify an existing analytic, identified by its numeric id.
 
@@ -316,6 +337,20 @@ def update_analytic(
     - status: must follow DeepHunter's status workflow (e.g. a DRAFT analytic
       can go to PUB or ARCH; an analytic in REVIEW cannot change status here).
       The API rejects disallowed transitions and lists the allowed ones.
+    - run_daily: include the analytic in the daily campaigns.
+    - run_daily_lock: protect the analytic from being automatically removed
+      from campaigns (max-hosts threshold). Setting it forces run_daily=True.
+    - expiration_date: optional last day of detection, 'YYYY-MM-DD',
+      inclusive (events of that day are still hunted), e.g. for IOC-based
+      analytics. It must be today or later. Once expired, the analytic is
+      automatically unlocked, removed from campaigns (run_daily unset) and its
+      status is updated (ARCH by default, which also deletes its remote rule
+      and hides it from the API). Locking an analytic with an expiration date
+      is allowed: the expiration overrides the lock.
+      An expired analytic cannot be restored (status change) until its
+      expiration_date is moved to today or later.
+    - clear_expiration_date: pass True to remove the expiration date (cannot be
+      combined with expiration_date).
 
     Requires the `qm.change_analytic` permission; changing `status` also
     requires `qm.change_analytic_status` (plus `qm.view_tag` / `qm.add_tag`
@@ -345,9 +380,17 @@ def update_analytic(
             ("vulnerabilities", vulnerabilities),
             ("references", "\n".join(references) if references is not None else None),
             ("emulation_validation", emulation_validation),
+            ("run_daily", run_daily),
+            ("run_daily_lock", run_daily_lock),
+            ("expiration_date", expiration_date),
         )
         if value is not None
     }
+    if clear_expiration_date:
+        if expiration_date is not None:
+            raise ValueError("Pass either expiration_date or clear_expiration_date, not both.")
+        # None values are dropped above, so clearing is sent explicitly as null
+        payload["expiration_date"] = None
     if not payload:
         raise ValueError("Nothing to update: pass at least one field to change.")
     if tags:

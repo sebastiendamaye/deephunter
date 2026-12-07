@@ -1,6 +1,8 @@
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
 from django.core.exceptions import ValidationError
+from datetime import date, timedelta
 from simple_history.models import HistoricalRecords
 from connectors.models import Connector
 from repos.models import Repo
@@ -161,6 +163,8 @@ class Analytic(models.Model):
     dynamic_query = models.BooleanField(default=False)
     anomaly_threshold_count = models.IntegerField(default=2, help_text="Value range from 0 to 3. The higher the less sensitive")
     anomaly_threshold_endpoints = models.IntegerField(default=2, help_text="Value range from 0 to 3. The higher the less sensitive")
+    # FR #369 - Optional expiration date (e.g., IOC-based analytics)
+    expiration_date = models.DateField(null=True, blank=True, help_text="Optional. Last day of detection (inclusive): events of this day are still hunted. Once expired, the analytic is unlocked, removed from campaigns and its status is updated (ON_ANALYTIC_EXPIRATION setting).")
     
     history = HistoricalRecords(
         m2m_fields=[tags, mitre_techniques, threats, actors, target_os, vulnerabilities]
@@ -188,6 +192,46 @@ class Analytic(models.Model):
         super().clean()
         if self.query.strip() == '':
             raise ValidationError({'query': 'Query cannot be empty.'})
+        # Note: the expiration date is NOT validated here (see get_expiration_error), because save() calls
+        # full_clean(), and automated saves (campaigns, review, expiration scripts) must not fail for expired analytics.
+
+    ### FR #369 - Expiration date
+    def is_expired(self, detection_date=None):
+        """
+        Return True if the analytic should no longer run for the given detection date.
+        The expiration date is inclusive: events of the expiration date itself are still hunted.
+        :param detection_date: date covered by the campaign. Defaults to yesterday (the date covered by today's campaign).
+        """
+        if self.expiration_date is None:
+            return False
+        if detection_date is None:
+            detection_date = date.today() - timedelta(days=1)
+        return self.expiration_date < detection_date
+
+    @property
+    def expiration_days_left(self):
+        """Number of days left before expiration (0 = last day of detection, negative = expired). None if no expiration date."""
+        if self.expiration_date is None:
+            return None
+        return (self.expiration_date - date.today()).days
+
+    @property
+    def is_expiration_date_past(self):
+        """True if the expiration date is in the past: no future campaign will cover it"""
+        days_left = self.expiration_days_left
+        return days_left is not None and days_left < 0
+
+    @property
+    def expiration_state(self):
+        """'expired', 'soon' (EXPIRATION_WARNING_DAYS or less), 'ok', or None if no expiration date. Used by the UI."""
+        days_left = self.expiration_days_left
+        if days_left is None:
+            return None
+        if days_left < 0:
+            return 'expired'
+        if days_left <= EXPIRATION_WARNING_DAYS:
+            return 'soon'
+        return 'ok'
         
     def save(self, *args, **kwargs):
         # make sure query is not an empty string
@@ -206,6 +250,40 @@ class Analytic(models.Model):
             ("view_netview", "Can view netview"),
             ("view_reports", "Can view reports"),
         ]
+
+### FR #369 - Expiration date
+# Statuses that make an analytic "active" again. Moving an analytic with an expiration date in the past
+# to one of these statuses is blocked: the expiration date must be updated first.
+EXPIRATION_RESTORE_STATUSES = ('DRAFT', 'PUB', 'REVIEW')
+# Statuses allowed for the ON_ANALYTIC_EXPIRATION['STATUS'] setting
+EXPIRATION_TARGET_STATUSES = ('ARCH', 'PENDING', 'REVIEW')
+# Number of days before expiration from which the UI warns that an analytic expires soon
+EXPIRATION_WARNING_DAYS = 7
+EXPIRED_RESTORE_MESSAGE = "This analytic has expired. Update the expiration date first."
+
+def get_expiration_status():
+    """Status applied to expired analytics (ON_ANALYTIC_EXPIRATION['STATUS'] setting, 'ARCH' by default or if invalid)"""
+    status = getattr(settings, 'ON_ANALYTIC_EXPIRATION', {}).get('STATUS', 'ARCH')
+    return status if status in EXPIRATION_TARGET_STATUSES else 'ARCH'
+
+def get_expiration_error(instance, expiration_date, status):
+    """
+    Validate the expiration date of an analytic being created or updated (web forms and API).
+    Not part of Analytic.clean() on purpose (see Analytic.clean).
+    :param instance: current (saved) analytic, or None for a new analytic
+    :param expiration_date: new expiration date (date or None)
+    :param status: new status
+    :return: error message, or None if valid
+    """
+    if expiration_date is None or expiration_date >= date.today():
+        return None
+    # Expiration date in the past
+    if instance is None or instance.pk is None or instance.expiration_date != expiration_date:
+        return "The expiration date cannot be in the past."
+    # Unchanged expiration date in the past: the analytic cannot be made active again
+    if status != instance.status and status in EXPIRATION_RESTORE_STATUSES:
+        return EXPIRED_RESTORE_MESSAGE
+    return None
 
 class AnalyticMeta(models.Model):
     analytic = models.OneToOneField(Analytic, on_delete=models.CASCADE, primary_key=True)

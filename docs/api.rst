@@ -252,6 +252,32 @@ For the ``sentinelone`` connector, the API therefore **rejects** (``400``) a
    to define the ``Computer`` column must stay in ``query``; only display
    projections belong in ``columns``.
 
+Scheduling and expiration
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``run_daily``
+    Boolean. Include the analytic in the daily campaigns (default ``true``).
+
+``run_daily_lock``
+    Boolean. Protect the analytic from being automatically removed from the
+    campaigns (max-hosts threshold). Setting it forces ``run_daily`` to
+    ``true`` (default ``false``).
+
+``expiration_date``
+    Optional date (``YYYY-MM-DD``) or ``null``. Last day of detection,
+    **inclusive**, for time-boxed analytics (e.g. IOC-based). See
+    `Expiration date <intro.html#expiration-date>`_. Send ``null`` to remove
+    it. Once expired, the analytic is automatically unlocked, removed from the
+    campaigns and moved to the status defined by ``ON_ANALYTIC_EXPIRATION``
+    (``ARCH`` by default, after which it is no longer exposed by the API).
+
+The API rejects (``400``) an ``expiration_date`` in the past, on both creation
+and update. A status change that would make an expired analytic active again
+(``DRAFT``, ``PUB`` or ``REVIEW``) is also rejected, until ``expiration_date``
+is updated to today or later (both fields can be sent in the same request).
+Locking an analytic with an expiration date is allowed: the expiration
+overrides the lock.
+
 Tags
 ----
 
@@ -449,7 +475,8 @@ Response (relations are returned as natural keys, not database IDs)::
         "run_daily_lock": false,
         "dynamic_query": false,
         "anomaly_threshold_count": null,
-        "anomaly_threshold_endpoints": null
+        "anomaly_threshold_endpoints": null,
+        "expiration_date": null
     }
 
 A request for an unknown or archived ``id`` returns ``404 Not Found``.
@@ -571,7 +598,8 @@ relation, behaviour and anomaly-threshold fields):
                "run_daily_lock": false,
                "dynamic_query": false,
                "anomaly_threshold_count": 2,
-               "anomaly_threshold_endpoints": 2
+               "anomaly_threshold_endpoints": 2,
+               "expiration_date": "2026-12-31"
              }'
 
 In both cases the response is ``201 Created`` with the full analytic (same
@@ -624,6 +652,10 @@ Rules:
   exist, as for creation.
 * ``id``, ``created_by``, ``pub_date`` and ``weighted_relevance`` are read-only
   and cannot be modified.
+* **Expiration date.** An ``expiration_date`` in the past is rejected, and an
+  expired analytic cannot be restored to ``DRAFT`` / ``PUB`` / ``REVIEW``
+  until its ``expiration_date`` is updated (see
+  `Scheduling and expiration`_).
 * Saving goes through the same model logic as the web UI: changing the
   ``query`` resets the analytic's error flag, triggers the optional remote
   rule sync, and regenerates its stats (poll `Analytic run status`_), and a

@@ -13,7 +13,7 @@ from rest_framework import exceptions, serializers
 from connectors.models import Connector
 from .models import (
     Analytic, Category, Tag, MitreTechnique, ThreatName, ThreatActor,
-    TargetOs, Vulnerability, SavedSearch,
+    TargetOs, Vulnerability, SavedSearch, get_expiration_error,
 )
 
 
@@ -110,6 +110,7 @@ class AnalyticSerializer(serializers.ModelSerializer):
             'vulnerabilities', 'emulation_validation', 'references',
             'create_rule', 'run_daily', 'run_daily_lock', 'dynamic_query',
             'anomaly_threshold_count', 'anomaly_threshold_endpoints',
+            'expiration_date',
         ]
         # repo is editable=False; created_by / pub_date / weighted_relevance
         # are managed by the server.
@@ -173,6 +174,14 @@ class AnalyticSerializer(serializers.ModelSerializer):
                     "query filter-only and put the '| columns ...' statement in "
                     "the 'columns' field instead."
                 )})
+
+        # FR #369 - Expiration date: same validation as the web UI. Unsent fields keep their current value.
+        # Not enforced by the model (Analytic.clean), as automated saves must not fail for expired analytics.
+        expiration_date = attrs.get('expiration_date', getattr(self.instance, 'expiration_date', None))
+        status = attrs.get('status', getattr(self.instance, 'status', 'DRAFT'))
+        error = get_expiration_error(self.instance, expiration_date, status)
+        if error:
+            raise serializers.ValidationError({'expiration_date': error})
         return attrs
 
 

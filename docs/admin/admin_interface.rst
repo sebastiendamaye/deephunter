@@ -77,6 +77,8 @@ It is possible to perform bulk actions on multiple threat hunting analytics at o
 
 After selecting an action, click the **Go** button to apply the action to all selected analytics.
 
+Status changes apply the same automatic actions as in the web interface (e.g., ``run_daily`` and ``run_daily_lock`` unset for archived and pending analytics, remote rule deleted when archived). Expired analytics (see `Expiration date <../intro.html#expiration-date>`_) are skipped by the **Mark as Draft**, **Mark as Published** and **Mark as Under Review** actions, with a warning: update their expiration date first.
+
 .. image:: ../img/admin_bulk_actions.png
   :alt: admin bulk actions
 

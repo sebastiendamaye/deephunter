@@ -1,9 +1,11 @@
+from datetime import date, timedelta
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from connectors.models import Connector
-from qm.models import Analytic
+from qm.models import (Analytic, get_expiration_error, get_expiration_status,
+                       EXPIRATION_WARNING_DAYS, EXPIRED_RESTORE_MESSAGE)
 
 
 class AnalyticSignalsTestCase(TestCase):
@@ -126,3 +128,133 @@ class LockedAnalyticStatusTests(AnalyticSignalsTestCase):
         analytic = self._set_status(self._create_locked_analytic(), 'PUB', run_daily=False)
         self.assertTrue(analytic.run_daily)
         self.assertTrue(analytic.run_daily_lock)
+
+
+class AnalyticExpirationTests(AnalyticSignalsTestCase):
+    """FR #369 - Add an optional expiration date to analytics"""
+
+    def setUp(self):
+        super().setUp()
+        self.today = date.today()
+        patcher = mock.patch('qm.scripts.expiration.add_info_notification')
+        self.notification = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _run_expiration(self):
+        from qm.scripts.expiration import run
+        run()
+
+    def _days(self, n):
+        return self.today + timedelta(days=n)
+
+    # --- Model helpers ---
+
+    def test_expiration_date_is_inclusive(self):
+        analytic = self._create_analytic(expiration_date=self._days(-1))
+        # Today's campaign covers yesterday = expiration date: still hunted
+        self.assertFalse(analytic.is_expired())
+        self.assertTrue(analytic.is_expired(detection_date=self.today))
+        self.assertTrue(analytic.is_expiration_date_past)
+
+    def test_expiration_state(self):
+        analytic = self._create_analytic()
+        self.assertIsNone(analytic.expiration_state)
+        for days, state in [(-1, 'expired'), (0, 'soon'), (EXPIRATION_WARNING_DAYS, 'soon'), (EXPIRATION_WARNING_DAYS + 1, 'ok')]:
+            analytic.expiration_date = self._days(days)
+            self.assertEqual(analytic.expiration_state, state)
+
+    def test_get_expiration_error(self):
+        analytic = self._create_analytic(status='ARCH', expiration_date=self._days(-3))
+        # New analytic or changed date in the past
+        self.assertIsNotNone(get_expiration_error(None, self._days(-1), 'DRAFT'))
+        self.assertIsNotNone(get_expiration_error(analytic, self._days(-1), 'ARCH'))
+        # Today or future, or no date: valid
+        self.assertIsNone(get_expiration_error(None, self.today, 'PUB'))
+        self.assertIsNone(get_expiration_error(analytic, None, 'PUB'))
+        self.assertIsNone(get_expiration_error(analytic, self._days(10), 'PUB'))
+        # Unchanged date in the past: restore blocked, other changes allowed
+        self.assertEqual(get_expiration_error(analytic, self._days(-3), 'PUB'), EXPIRED_RESTORE_MESSAGE)
+        self.assertEqual(get_expiration_error(analytic, self._days(-3), 'DRAFT'), EXPIRED_RESTORE_MESSAGE)
+        self.assertIsNone(get_expiration_error(analytic, self._days(-3), 'ARCH'))
+        self.assertIsNone(get_expiration_error(analytic, self._days(-3), 'PENDING'))
+
+    def test_automated_save_of_expired_analytic_does_not_fail(self):
+        # Analytic.clean() must not validate the expiration date (save() calls full_clean())
+        analytic = self._create_analytic(expiration_date=self._days(-5))
+        analytic.description = 'updated by a script'
+        analytic.save()
+        self.assertEqual(Analytic.objects.get(pk=analytic.pk).description, 'updated by a script')
+
+    # --- Expiration script ---
+
+    def test_locked_analytic_expires_to_archive(self):
+        analytic = self._create_analytic(run_daily=True, run_daily_lock=True, expiration_date=self._days(-2))
+        self._run_expiration()
+        analytic = Analytic.objects.get(pk=analytic.pk)
+        self.assertEqual(analytic.status, 'ARCH')
+        self.assertFalse(analytic.run_daily_lock)
+        self.assertFalse(analytic.run_daily)
+        # Bug #371 - archived: remote rule deleted
+        self.plugin.delete_rule.assert_called_once()
+        self.notification.assert_called_once()
+
+    def test_analytic_not_expired_on_the_day_after_expiration_date(self):
+        analytic = self._create_analytic(run_daily=True, expiration_date=self._days(-1))
+        self._run_expiration()
+        analytic = Analytic.objects.get(pk=analytic.pk)
+        self.assertEqual(analytic.status, 'PUB')
+        self.assertTrue(analytic.run_daily)
+        self.notification.assert_not_called()
+
+    @override_settings(ON_ANALYTIC_EXPIRATION={'STATUS': 'PENDING'})
+    def test_expires_to_pending_keeps_remote_rule(self):
+        analytic = self._create_analytic(run_daily=True, run_daily_lock=True, expiration_date=self._days(-2))
+        self._run_expiration()
+        analytic = Analytic.objects.get(pk=analytic.pk)
+        self.assertEqual(analytic.status, 'PENDING')
+        self.assertFalse(analytic.run_daily_lock)
+        self.assertFalse(analytic.run_daily)
+        self.plugin.delete_rule.assert_not_called()
+
+    @override_settings(ON_ANALYTIC_EXPIRATION={'STATUS': 'REVIEW'})
+    def test_expires_to_review_unsets_lock_and_run_daily(self):
+        analytic = self._create_analytic(run_daily=True, run_daily_lock=True, expiration_date=self._days(-2))
+        self._run_expiration()
+        analytic = Analytic.objects.get(pk=analytic.pk)
+        self.assertEqual(analytic.status, 'REVIEW')
+        self.assertFalse(analytic.run_daily_lock)
+        self.assertFalse(analytic.run_daily)
+
+    @override_settings(ON_ANALYTIC_EXPIRATION={'STATUS': 'PUB'})
+    def test_invalid_target_status_falls_back_to_archive(self):
+        self.assertEqual(get_expiration_status(), 'ARCH')
+
+    def test_expired_pending_analytic_keeps_its_status(self):
+        analytic = self._create_analytic(status='PENDING', expiration_date=self._days(-2))
+        self._run_expiration()
+        self.assertEqual(Analytic.objects.get(pk=analytic.pk).status, 'PENDING')
+        self.notification.assert_not_called()
+
+    # --- Restore blocked ---
+
+    def test_status_button_hides_restore_options_for_expired_analytic(self):
+        from qm.utils import get_available_statuses
+        analytic = self._create_analytic(status='ARCH', expiration_date=self._days(-2))
+        self.assertEqual(get_available_statuses(analytic), {})
+        # Not expired: restore options available
+        analytic.expiration_date = self._days(5)
+        self.assertIn('PUB_RUNDAILY', get_available_statuses(analytic))
+
+    def test_query_change_keeps_expired_pending_analytic_pending(self):
+        analytic = self._create_analytic(status='PENDING', expiration_date=self._days(-2))
+        analytic = Analytic.objects.get(pk=analytic.pk)
+        analytic.query = "src.process.name = 'other.exe'"
+        analytic.save()
+        self.assertEqual(Analytic.objects.get(pk=analytic.pk).status, 'PENDING')
+
+    def test_query_change_moves_pending_analytic_to_draft_when_not_expired(self):
+        analytic = self._create_analytic(status='PENDING', expiration_date=self._days(5))
+        analytic = Analytic.objects.get(pk=analytic.pk)
+        analytic.query = "src.process.name = 'other.exe'"
+        analytic.save()
+        self.assertEqual(Analytic.objects.get(pk=analytic.pk).status, 'DRAFT')

@@ -283,3 +283,24 @@ div.notification-read-button {
     color: #000;
     border-color: #888;
 }
+/* FR #369 - Analytic expiration date (hourglass icon in the 'Run daily' cell, details page, status dropdown) */
+.expiration {
+    margin-left: 4px;
+}
+.expiration-ok {
+    color: #888;
+}
+.expiration-soon {
+    color: #e08a00;
+    font-weight: bold;
+}
+.expiration-expired {
+    color: #c0392b;
+    font-weight: bold;
+}
+.expiration-message {
+    color: #c0392b;
+    font-style: italic;
+    white-space: normal;
+    min-width: 220px;
+}

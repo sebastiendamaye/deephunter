@@ -95,7 +95,9 @@ def pre_save_handler(sender, instance, **kwargs):
             # we save a flag for the post_save handler to know if the query was changed (used for stats regeneration in post_save handler)
             instance._query_changed = True
             # Workflow automation: if status is PENDING and query is changed, analytic status automatically set to DRAFT
-            if original_instance.query != instance.query and instance.status == 'PENDING':
+            # (FR #369 - unless the analytic has expired: it would otherwise be made active again)
+            if (original_instance.query != instance.query and instance.status == 'PENDING'
+            and not instance.is_expiration_date_past):
                 instance.status = 'DRAFT'
 
         # Only apply if "need_to_sync_rule" function returns True (defined in the connector settings)

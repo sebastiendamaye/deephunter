@@ -96,7 +96,7 @@ In order to prevent the database from being overwhelmed with useless information
 
 .. note::
 
-	The actions described above won't be applied to Threat Hunting analytics that have the flag ``run_daily_lock`` set. This is a way to protect some analytics from being automatically removed from the campaigns, or have the statistics deleted.
+	The actions described above won't be applied to Threat Hunting analytics that have the flag ``run_daily_lock`` set. This is a way to protect some analytics from being automatically removed from the campaigns, or have the statistics deleted. The lock does not prevent the `expiration <#expiration-date>`_ of an analytic.
 
 Static vs Dynamic analytics
 ===========================
@@ -155,6 +155,24 @@ Clicking on the status in the analytic view will show a dropdown from which you 
 
 .. image:: img/analytic_status_dropdown.png
   :alt: analytic status dropdown
+
+Expiration date
+===============
+Some analytics are only relevant for a limited time, for example analytics based on IOCs. An optional **expiration date** can be set on any analytic (analytic form, admin, `REST API <api.html>`_ or `MCP server <mcp.html>`_).
+
+The expiration date is the **last day of detection, inclusive**: events that occur on the expiration date are still hunted. As each daily campaign covers the previous day, the analytic still runs in the campaign of the day after the expiration date, and expires the following morning, before the campaign starts (`expiration.py <scripts/expiration.html>`_ script, started by `orchestrator.sh <scripts/orchestrator.html>`_).
+
+Once expired, an analytic is automatically:
+
+- unlocked (``run_daily_lock`` unset). Analytics with an expiration date can be locked: the lock protects them until they expire.
+- removed from the campaigns (``run_daily`` unset).
+- moved to the status defined by the `ON_ANALYTIC_EXPIRATION <settings.html#on-analytic-expiration>`_ setting (``ARCH`` by default). Archiving also deletes the remote rule if the ``create_rule`` flag is set.
+
+Additional rules:
+
+- The expiration date cannot be set in the past.
+- An expired analytic cannot be made active again (``DRAFT``, ``PUB`` or ``REVIEW`` statuses, including the "Keep" and "Keep and lock" review decisions) until its expiration date is updated to today or later, in the analytic form. The status dropdown shows a message instead of the restore options.
+- In the list of analytics, an hourglass icon next to the "Run daily" flag shows that an expiration date is set (orange: expires within 7 days, red: expired). Hover over it to see the date. Use the "Expiration date" filter (Flags section) to list analytics with an expiration date, expiring within 7 days, or expired.
 
 The "review" process
 ====================

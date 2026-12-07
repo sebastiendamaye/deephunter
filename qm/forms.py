@@ -1,5 +1,5 @@
 from django import forms
-from .models import Review, Analytic, SavedSearch, Tag, ThreatName, ThreatActor, Vulnerability
+from .models import Review, Analytic, SavedSearch, Tag, ThreatName, ThreatActor, Vulnerability, get_expiration_error
 from connectors.models import Connector
 
 class ReviewForm(forms.ModelForm):
@@ -84,6 +84,12 @@ class AnalyticForm(forms.ModelForm):
             'references': forms.Textarea(attrs={'rows': 5, 'cols': 100}),
             'anomaly_threshold_count': forms.TextInput(attrs={'size': 3}),
             'anomaly_threshold_endpoints': forms.TextInput(attrs={'size': 3}),
+            # FR #369 - Native HTML5 date picker: no JavaScript nor inline style (CSP compliant).
+            # No "min" attribute on purpose: the browser would block saving an analytic whose (unchanged) date is past.
+            'expiration_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        }
+        labels = {
+            'expiration_date': 'Expiration date (last day of detection, inclusive)',
         }
 
     def __init__(self, *args, allowed_status_choices=None, **kwargs):
@@ -115,6 +121,18 @@ class AnalyticForm(forms.ModelForm):
 
         self.fields['vulnerabilities'].queryset = self.fields['vulnerabilities'].queryset.model.objects.all()
         self.fields['vulnerabilities'].widget.attrs.update({'class': 'form-select', 'data-placeholder': 'Choose Vulnerabilities'})
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # FR #369 - Expiration date validation (self.instance still holds the saved values at this stage)
+        error = get_expiration_error(
+            self.instance,
+            cleaned_data.get('expiration_date'),
+            cleaned_data.get('status', self.instance.status),
+        )
+        if error:
+            self.add_error('expiration_date', error)
+        return cleaned_data
 
 class TagForm(forms.ModelForm):
     class Meta:

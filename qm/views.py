@@ -15,7 +15,7 @@ from scipy import stats
 from math import isnan
 from .models import (Country, Analytic, Snapshot, Campaign, TargetOs, Vulnerability, ThreatActor,
     ThreatName, MitreTactic, MitreTechnique, Endpoint, Tag, TasksStatus, Category, Review,
-    SavedSearch, Repo, CampaignCompletion)
+    SavedSearch, Repo, CampaignCompletion, EXPIRATION_WARNING_DAYS, EXPIRED_RESTORE_MESSAGE)
 from notifications.models import UserNotification
 from connectors.models import Connector
 from .tasks import start_regenerate_stats, regenerate_campaign
@@ -205,6 +205,19 @@ def filter_analytics(request):
             else:
                 analytics = analytics.filter(run_daily_lock=False)
                 posted_filters['run_daily_lock'] = 0
+
+        # FR #369 - Expiration date filter
+        if request.GET.get('expiration') in ('set', 'soon', 'expired', 'none'):
+            today = datetime.now().date()
+            if request.GET['expiration'] == 'set':
+                analytics = analytics.filter(expiration_date__isnull=False)
+            elif request.GET['expiration'] == 'soon':
+                analytics = analytics.filter(expiration_date__gte=today, expiration_date__lte=today + timedelta(days=EXPIRATION_WARNING_DAYS))
+            elif request.GET['expiration'] == 'expired':
+                analytics = analytics.filter(expiration_date__lt=today)
+            else:
+                analytics = analytics.filter(expiration_date__isnull=True)
+            posted_filters['expiration'] = request.GET['expiration']
 
         if 'create_rule' in request.GET:
             if request.GET['create_rule'] == '1':
@@ -1175,6 +1188,8 @@ def status_button(request, analytic_id):
     context = {
         "analytic": analytic,
         "statuses": statuses,
+        # FR #369 - restore options are hidden for expired analytics, a message is shown instead
+        "expired_restore_message": EXPIRED_RESTORE_MESSAGE if analytic.is_expiration_date_past else None,
     }
     return render(request, 'partials/status_button.html', context)
 
@@ -1277,13 +1292,8 @@ def delete_analytic(request, analytic_id):
 @permission_required("qm.view_analytic", raise_exception=True)
 def rundailycheckbox(request, analytic_id):
     analytic = get_object_or_404(Analytic, pk=analytic_id)
-    if analytic.run_daily:
-        if analytic.run_daily_lock:
-            return HttpResponse('<img src="/static/images/lock.png" width="20" />')
-        else:
-            return HttpResponse('<img src="/static/admin/img/icon-yes.svg" />')
-    else:
-        return HttpResponse('<img src="/static/admin/img/icon-no.svg" />')
+    # FR #369 - The cell also shows an hourglass icon when an expiration date is set
+    return render(request, 'partials/rundaily_cell.html', {'analytic': analytic})
 
 @login_required
 @permission_required("qm.view_review", raise_exception=True)
@@ -1304,6 +1314,11 @@ def review_page(request, analytic_id):
 def submit_review(request, analytic_id):
     analytic = get_object_or_404(Analytic, pk=analytic_id)
     form = ReviewForm(request.POST)
+
+    # FR #369 - An expired analytic cannot be kept/locked (made active again): its expiration date must be updated first
+    if (form.is_valid() and form.cleaned_data['decision'] in ('KEEP', 'LOCK')
+    and analytic.is_expiration_date_past):
+        form.add_error('decision', EXPIRED_RESTORE_MESSAGE)
 
     if form.is_valid():
         reviews = Review.objects.filter(analytic=analytic).order_by('-date'),

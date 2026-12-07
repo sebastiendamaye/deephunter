@@ -16,6 +16,7 @@ Header Information
 - **top 10 endpoints + see all endpoints**: Shows the list of top 10 endpoints identified by the last campaign. Clicking on an endpoint will open a new window, loaded with the `timeline <modules/timeline.html>`_ of the selected endpoint. If there are more than 10 endpoints, the ``see all endpoints`` link redirects to the backend to show the full list of endpoints.
 - **Created on, last modified on, history**: Date of creation and last modification. The ``history`` link shows all modifications, user and date for the analytic. It relies on the ``django-simple-history`` package.
 - **Tags**: list of selected tags for the threat hunting analytic.
+- **Expiration date**: optional `expiration date <../intro.html#expiration-date>`_ (last day of detection, inclusive), with the number of days left, or "expired".
 
 Sections
 ********

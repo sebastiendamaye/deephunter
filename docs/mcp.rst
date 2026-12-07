@@ -176,6 +176,10 @@ Write:
   ``["https://attack.mitre.org/techniques/T1218/011/", "https://example.com/report"]``.
   Optional ``notes`` (analyst notes) and ``emulation_validation`` (how to
   emulate and validate the detection, Markdown) can also be set.
+  Scheduling is controlled with ``run_daily``, ``run_daily_lock`` and
+  ``expiration_date`` (``YYYY-MM-DD``, last day of detection, inclusive, today
+  or later), e.g. for time-boxed IOC-based analytics. See
+  `Scheduling and expiration <api.html#scheduling-and-expiration>`_.
 - ``update_analytic`` (requires ``qm.change_analytic``) -- modify an existing
   analytic by ``analytic_id``. Only the arguments passed are changed. List
   fields (``tags``, ``mitre_techniques``, ``references``, ...) **replace** the
@@ -183,7 +187,11 @@ Write:
   auto-created, as with ``create_analytic``. Changing ``status`` additionally
   requires ``qm.change_analytic_status`` and must follow the status workflow
   (disallowed transitions are rejected). A user without these permissions gets
-  a ``403`` error and the analytic is left unchanged.
+  a ``403`` error and the analytic is left unchanged. ``run_daily``,
+  ``run_daily_lock`` and ``expiration_date`` can be updated as well; pass
+  ``clear_expiration_date=True`` to remove the expiration date. An expired
+  analytic cannot change back to an active status until its
+  ``expiration_date`` is updated.
 - ``create_tag`` (requires ``qm.add_tag``) -- explicitly create a tag by name.
   Usually not needed, since ``create_analytic`` auto-creates missing tags; use
   it to create a tag on its own.

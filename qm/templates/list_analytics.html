@@ -140,6 +140,10 @@
 				{% endif %}
 			{% endif %}
 
+			{% if posted_filters.expiration %}
+				<button class="button_filter" id="button_checkexpiration_{{ posted_filters.expiration }}">EXPIRATION:{% if posted_filters.expiration == 'soon' %}within 7 days{% else %}{{ posted_filters.expiration }}{% endif %}&nbsp;&nbsp;<b>x</b></button>
+			{% endif %}
+
 			{% if posted_filters.create_rule == 0 or posted_filters.create_rule == 1 %}
 				{% if posted_filters.create_rule|slugify == '1' %}
 					<button class="button_filter" id="button_checkcreaterule_1">CREATE_RULE:yes&nbsp;&nbsp;<b>x</b></button>
@@ -419,6 +423,29 @@
 				<input class="form-check-input" type="radio" id="checkrundailylock0" name="run_daily_lock" value="0"
 					{% if posted_filters.run_daily_lock|slugify == '0' %} checked{% endif %} />
 				<label class="form-check-label" for="checkrundailylock0">no</label>
+			</div>
+
+			<br />
+			<h5>Expiration date</h5>
+			<div class="form-check">
+				<input class="form-check-input" type="radio" id="checkexpirationset" name="expiration" value="set"
+					{% if posted_filters.expiration == 'set' %} checked{% endif %} />
+				<label class="form-check-label" for="checkexpirationset">has expiration date</label>
+			</div>
+			<div class="form-check">
+				<input class="form-check-input" type="radio" id="checkexpirationsoon" name="expiration" value="soon"
+					{% if posted_filters.expiration == 'soon' %} checked{% endif %} />
+				<label class="form-check-label" for="checkexpirationsoon">expires within 7 days</label>
+			</div>
+			<div class="form-check">
+				<input class="form-check-input" type="radio" id="checkexpirationexpired" name="expiration" value="expired"
+					{% if posted_filters.expiration == 'expired' %} checked{% endif %} />
+				<label class="form-check-label" for="checkexpirationexpired">expired</label>
+			</div>
+			<div class="form-check">
+				<input class="form-check-input" type="radio" id="checkexpirationnone" name="expiration" value="none"
+					{% if posted_filters.expiration == 'none' %} checked{% endif %} />
+				<label class="form-check-label" for="checkexpirationnone">no expiration date</label>
 			</div>
 
 			<br />

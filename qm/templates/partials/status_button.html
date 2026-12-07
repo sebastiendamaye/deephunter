@@ -9,6 +9,9 @@
                 hx-target="#analytic_status_{{ analytic.id }}">{{ v }}</a>
             </li>
         {% endfor %}
+        {% if expired_restore_message %}
+            <li><span class="dropdown-item-text expiration-message">{{ expired_restore_message }}</span></li>
+        {% endif %}
     </ul>
 {% else %}
     <div class="{{ analytic.status|lower }}">{{ analytic.status }}</div>
