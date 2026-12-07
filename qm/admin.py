@@ -192,28 +192,39 @@ class AnalyticAdmin(SimpleHistoryAdmin):
             obj.created_by = request.user
         return super().save_model(request, obj, form, change)
 
+    def _update_status(self, queryset, status):
+        # Bug #371 - save each analytic instead of using queryset.update(), so that signals are triggered
+        # (remote rule deletion/creation, run_daily flag, next review date, history)
+        updated_count = 0
+        for analytic in queryset:
+            if analytic.status != status:
+                analytic.status = status
+                analytic.save()
+                updated_count += 1
+        return updated_count
+
     def update_status_draft(self, request, queryset):
-        updated_count = queryset.update(status='DRAFT')
+        updated_count = self._update_status(queryset, 'DRAFT')
         self.message_user(request, f"{updated_count} analytics updated to DRAFT status.", messages.SUCCESS)
     update_status_draft.short_description = "Mark selected entries as DRAFT"
 
     def update_status_pub(self, request, queryset):
-        updated_count = queryset.update(status='PUB')
+        updated_count = self._update_status(queryset, 'PUB')
         self.message_user(request, f"{updated_count} analytics updated to PUB status.", messages.SUCCESS)
     update_status_pub.short_description = "Mark selected entries as PUB"
 
     def update_status_review(self, request, queryset):
-        updated_count = queryset.update(status='REVIEW')
+        updated_count = self._update_status(queryset, 'REVIEW')
         self.message_user(request, f"{updated_count} analytics updated to REVIEW status.", messages.SUCCESS)
     update_status_review.short_description = "Mark selected entries as REVIEW"
 
     def update_status_arch(self, request, queryset):
-        updated_count = queryset.update(status='ARCH')
+        updated_count = self._update_status(queryset, 'ARCH')
         self.message_user(request, f"{updated_count} analytics updated to ARCH status.", messages.SUCCESS)
     update_status_arch.short_description = "Mark selected entries as ARCH"
 
     def update_status_pending(self, request, queryset):
-        updated_count = queryset.update(status='PENDING')
+        updated_count = self._update_status(queryset, 'PENDING')
         self.message_user(request, f"{updated_count} analytics updated to PENDING status.", messages.SUCCESS)
     update_status_pending.short_description = "Mark selected entries as PENDING"
 
@@ -325,4 +336,4 @@ admin.site.register(Endpoint, EndpointAdmin)
 admin.site.register(TasksStatus, TasksStatusAdmin)
 admin.site.register(Category, CategoryAdmin)
 admin.site.register(SavedSearch, SavedSearchAdmin)
-admin.site.register(CampaignCompletion, CampaignCompletionAdmin)
+admin.site.register(CampaignCompletion, CampaignCompletionAdmin)

@@ -101,8 +101,22 @@ def pre_save_handler(sender, instance, **kwargs):
         # Only apply if "need_to_sync_rule" function returns True (defined in the connector settings)
         if all_connectors.get(instance.connector.name).need_to_sync_rule():
 
+            # Bug #371 - Archived analytics must not keep a remote rule.
+            # The create_rule flag is kept unchanged, so that the rule is re-created if the analytic is restored.
+            if instance.status == 'ARCH':
+                # Analytic is being archived: delete the remote rule (if any).
+                # original_instance is used as the rule is identified by the analytic name, which may change in the same save.
+                if original_instance.status != 'ARCH' and original_instance.create_rule:
+                    all_connectors.get(original_instance.connector.name).delete_rule(original_instance)
+                # While archived, the remote rule is neither created nor updated
+
+            elif original_instance.status == 'ARCH':
+                # Analytic is restored from the archives: re-create the remote rule if the create_rule flag is set
+                if instance.create_rule:
+                    all_connectors.get(instance.connector.name).create_rule(instance)
+
             # If create_rule flag was initially set
-            if original_instance.create_rule:
+            elif original_instance.create_rule:
                 if instance.create_rule:
                     if original_instance.query != instance.query:
                         all_connectors.get(instance.connector.name).update_rule(instance)
@@ -138,7 +152,8 @@ def pre_save_handler(sender, instance, **kwargs):
         # Only apply if "need_to_sync_rule" function returns True (defined in the connector settings)
         if all_connectors.get(instance.connector.name).need_to_sync_rule():
             # if the create_rule flag is set, we need to create the remote rule associated with the analytic
-            if instance.create_rule:
+            # (not for analytics created directly in ARCH status, see Bug #371)
+            if instance.create_rule and instance.status != 'ARCH':
                 all_connectors.get(instance.connector.name).create_rule(instance)
 
     # When analytic is archived or pending, automatically remove the run_daily flag
@@ -191,6 +206,7 @@ def post_delete_handler(sender, instance, **kwargs):
     if all_connectors.get(instance.connector.name).need_to_sync_rule():
         
         # only apply if create_rule flag set
-        if instance.create_rule:
+        # Archived analytics no longer have a remote rule (deleted when archived, see Bug #371)
+        if instance.create_rule and instance.status != 'ARCH':
             # call the "delete_rule" function of the connector
             all_connectors.get(instance.connector.name).delete_rule(instance)

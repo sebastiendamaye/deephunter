@@ -66,6 +66,8 @@ The following logic is applied:
 - if a threat hunting analytic is updated in DeepHunter, with the STAR rule flag newly set, a corresponding STAR rule will be created in SentinelOne
 - if a threat hunting analytic is updated in DeepHunter, with the STAR rule flag removed (previously set), the associated STAR rule will be deleted in SentinelOne
 - if a threat hunting analytic is updated in DeepHunter, with the STAR rule flag set (previously set), the associated STAR rule will be updated in SentinelOne (see above table for updated fields)
+- if a threat hunting analytic with the STAR rule flag set is archived in DeepHunter, the associated STAR rule will be deleted in SentinelOne (the STAR rule flag is preserved in DeepHunter). Archived analytics are not synchronized.
+- if an archived threat hunting analytic with the STAR rule flag set is restored in DeepHunter, a corresponding STAR rule will be created in SentinelOne
 
 Settings
 ********

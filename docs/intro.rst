@@ -118,6 +118,13 @@ Modifications on analytics (creation, modification, deletion) are monitored via 
   :width: 1000
   :alt: Sync rule logic
 
+In addition, the status of the analytic is taken into account:
+
+- when an analytic with the ``create_rule`` flag set is archived (``ARCH`` status), the remote rule is deleted. The ``create_rule`` flag is kept unchanged.
+- while an analytic is archived, its remote rule is neither created nor updated.
+- when an archived analytic with the ``create_rule`` flag set is restored (any status other than ``ARCH``), the remote rule is re-created.
+- other statuses (e.g., ``PENDING``) have no effect on remote rules.
+
 Analytic Workflow
 *****************
 
