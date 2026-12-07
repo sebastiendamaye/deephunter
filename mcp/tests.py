@@ -75,3 +75,60 @@ class AnalyticSchedulingAndExpirationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mcp_module.update_analytic(analytic_id=42, expiration_date="2026-12-31", clear_expiration_date=True)
         mock_patch.assert_not_called()
+
+
+class AnalyticRuleAndAnomalyFieldsTests(unittest.TestCase):
+    """FR #373 - create_rule, dynamic_query and the anomaly thresholds are exposed by the MCP tools"""
+
+    FIELDS = ("create_rule", "dynamic_query", "anomaly_threshold_count", "anomaly_threshold_endpoints")
+
+    def test_create_analytic_sends_rule_and_anomaly_fields(self):
+        with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
+            mcp_module.create_analytic(
+                name="Test",
+                connector="sentinelone",
+                query="x",
+                create_rule=True,
+                dynamic_query=True,
+                anomaly_threshold_count=3,
+                anomaly_threshold_endpoints=1,
+            )
+        payload = mock_post.call_args[0][1]
+        self.assertIs(payload["create_rule"], True)
+        self.assertIs(payload["dynamic_query"], True)
+        self.assertEqual(payload["anomaly_threshold_count"], 3)
+        self.assertEqual(payload["anomaly_threshold_endpoints"], 1)
+
+    def test_create_analytic_omits_unset_rule_and_anomaly_fields(self):
+        with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
+            mcp_module.create_analytic(name="Test", connector="sentinelone", query="x")
+        payload = mock_post.call_args[0][1]
+        for key in self.FIELDS:
+            self.assertNotIn(key, payload)
+
+    def test_update_analytic_sends_false_and_zero_values(self):
+        with mock.patch.object(mcp_module, "_patch", return_value={"ok": True}) as mock_patch:
+            mcp_module.update_analytic(
+                analytic_id=42,
+                create_rule=False,
+                dynamic_query=False,
+                anomaly_threshold_count=0,
+                anomaly_threshold_endpoints=0,
+            )
+        self.assertEqual(mock_patch.call_args[0][1], {
+            "create_rule": False,
+            "dynamic_query": False,
+            "anomaly_threshold_count": 0,
+            "anomaly_threshold_endpoints": 0,
+        })
+
+    def test_update_analytic_clears_category(self):
+        with mock.patch.object(mcp_module, "_patch", return_value={"ok": True}) as mock_patch:
+            mcp_module.update_analytic(analytic_id=42, clear_category=True)
+        self.assertEqual(mock_patch.call_args[0][1], {"category": None})
+
+    def test_update_analytic_rejects_category_and_clear_together(self):
+        with mock.patch.object(mcp_module, "_patch") as mock_patch:
+            with self.assertRaises(ValueError):
+                mcp_module.update_analytic(analytic_id=42, category="Lateral Movement", clear_category=True)
+        mock_patch.assert_not_called()

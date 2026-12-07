@@ -87,11 +87,16 @@ Write:
   created), so an unknown tag never fails the call. Display pipes (e.g.
   SentinelOne `| columns …`) go in the separate `columns` argument; `query`
   must be the filter logic only (the API rejects a SentinelOne query containing
-  `| columns`).
+  `| columns`). Besides the descriptive fields and relations, the tool accepts
+  `run_daily`, `run_daily_lock`, `expiration_date`, `create_rule`,
+  `dynamic_query`, `anomaly_threshold_count` and `anomaly_threshold_endpoints`
+  (also accepted by `update_analytic`).
 - `update_analytic(analytic_id, …)` (needs `qm.change_analytic`) — modify an
   existing analytic; only the arguments passed are changed, and list relations
   replace the current list. Changing `status` also needs
-  `qm.change_analytic_status` and must follow the status workflow.
+  `qm.change_analytic_status` and must follow the status workflow. Pass
+  `clear_expiration_date=True` / `clear_category=True` to remove the
+  expiration date / category.
 - `create_tag(name)` (needs `qm.add_tag`) — explicitly create a tag. Usually
   not needed, since `create_analytic` auto-creates missing tags.
 

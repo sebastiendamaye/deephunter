@@ -180,6 +180,10 @@ Write:
   ``expiration_date`` (``YYYY-MM-DD``, last day of detection, inclusive, today
   or later), e.g. for time-boxed IOC-based analytics. See
   `Scheduling and expiration <api.html#scheduling-and-expiration>`_.
+  ``create_rule`` (remote detection rule sync), ``dynamic_query`` and the
+  ``anomaly_threshold_count`` / ``anomaly_threshold_endpoints`` z-score
+  thresholds (0 to 3) can also be set. See
+  `Remote rule and anomaly detection <api.html#remote-rule-and-anomaly-detection>`_.
 - ``update_analytic`` (requires ``qm.change_analytic``) -- modify an existing
   analytic by ``analytic_id``. Only the arguments passed are changed. List
   fields (``tags``, ``mitre_techniques``, ``references``, ...) **replace** the
@@ -191,7 +195,9 @@ Write:
   ``run_daily_lock`` and ``expiration_date`` can be updated as well; pass
   ``clear_expiration_date=True`` to remove the expiration date. An expired
   analytic cannot change back to an active status until its
-  ``expiration_date`` is updated.
+  ``expiration_date`` is updated. ``create_rule``, ``dynamic_query`` and the
+  anomaly thresholds can be updated too, and ``clear_category=True`` removes
+  the category.
 - ``create_tag`` (requires ``qm.add_tag``) -- explicitly create a tag by name.
   Usually not needed, since ``create_analytic`` auto-creates missing tags; use
   it to create a tag on its own.
