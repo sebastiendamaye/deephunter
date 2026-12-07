@@ -62,3 +62,10 @@ div#container-cols {
   padding-left: 0px;
   margin-left: 0; 
 }
+
+/* Make the labels selectable and change cursor to text */
+.vis-timeline .vis-labelset .vis-label {
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    cursor: text;
+}

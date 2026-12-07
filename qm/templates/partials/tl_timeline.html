@@ -168,6 +168,18 @@
 			timeline.setGroups(groups);
 			timeline.setItems(items);
 
+			// Allow mouse text selection in group labels (left column).
+			// vis-timeline's Hammer.js instances call preventDefault() on mouse pointerdown,
+			// which blocks native text selection. Stop these events from reaching Hammer
+			// when they start inside the label set (capture phase, before Hammer sees them).
+			['pointerdown', 'mousedown'].forEach(function (evtName) {
+				container.addEventListener(evtName, function (e) {
+					if (e.target.closest && e.target.closest('.vis-labelset')) {
+						e.stopPropagation();
+					}
+				}, true);
+			});
+
 
 			/* Vis 2 */
 			var items2 = new vis.DataSet([
