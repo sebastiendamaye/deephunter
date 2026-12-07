@@ -156,8 +156,10 @@ def pre_save_handler(sender, instance, **kwargs):
             if instance.create_rule and instance.status != 'ARCH':
                 all_connectors.get(instance.connector.name).create_rule(instance)
 
-    # When analytic is archived or pending, automatically remove the run_daily flag
+    # When analytic is archived or pending, automatically remove the run_daily and run_daily_lock flags
+    # Bug #372 - run_daily_lock must be removed too, otherwise run_daily is set again by the rule below
     if instance.status == 'ARCH' or instance.status == 'PENDING':
+        instance.run_daily_lock = False
         instance.run_daily = False
     
     # If run_daily_lock is set, run_daily should automatically be set

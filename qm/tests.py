@@ -6,8 +6,8 @@ from connectors.models import Connector
 from qm.models import Analytic
 
 
-class ArchivedAnalyticRemoteRuleTests(TestCase):
-    """Bug #371 - Remote detection rule is not deleted when an analytic is archived"""
+class AnalyticSignalsTestCase(TestCase):
+    """Base class: fake connector plugin (no remote calls) and no stats regeneration"""
 
     def setUp(self):
         self.connector = Connector.objects.create(name='testconnector', domain='analytics', installed=True, enabled=True)
@@ -23,19 +23,25 @@ class ArchivedAnalyticRemoteRuleTests(TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def _create_analytic(self, status='PUB', create_rule=True):
+    def _create_analytic(self, status='PUB', create_rule=True, **fields):
         analytic = Analytic.objects.create(
             name='test_analytic', connector=self.connector, query="src.process.name = 'test.exe'",
-            status=status, create_rule=create_rule,
+            status=status, create_rule=create_rule, **fields,
         )
         self.plugin.reset_mock()
         return analytic
 
-    def _set_status(self, analytic, status):
+    def _set_status(self, analytic, status, **fields):
         analytic = Analytic.objects.get(pk=analytic.pk)
         analytic.status = status
+        for field, value in fields.items():
+            setattr(analytic, field, value)
         analytic.save()
-        return analytic
+        return Analytic.objects.get(pk=analytic.pk)
+
+
+class ArchivedAnalyticRemoteRuleTests(AnalyticSignalsTestCase):
+    """Bug #371 - Remote detection rule is not deleted when an analytic is archived"""
 
     def test_archiving_deletes_remote_rule_and_keeps_flag(self):
         analytic = self._create_analytic()
@@ -86,3 +92,37 @@ class ArchivedAnalyticRemoteRuleTests(TestCase):
         analytic = self._create_analytic()
         analytic.delete()
         self.plugin.delete_rule.assert_called_once()
+
+
+class LockedAnalyticStatusTests(AnalyticSignalsTestCase):
+    """Bug #372 - Locked analytics keep run_daily and the lock when set to PENDING or ARCH"""
+
+    def _create_locked_analytic(self):
+        analytic = self._create_analytic(create_rule=False, run_daily=True, run_daily_lock=True)
+        self.assertTrue(analytic.run_daily_lock)
+        return analytic
+
+    def test_locked_analytic_set_to_pending_is_unlocked(self):
+        analytic = self._set_status(self._create_locked_analytic(), 'PENDING')
+        self.assertFalse(analytic.run_daily_lock)
+        self.assertFalse(analytic.run_daily)
+
+    def test_locked_analytic_set_to_archive_is_unlocked(self):
+        analytic = self._set_status(self._create_locked_analytic(), 'ARCH')
+        self.assertFalse(analytic.run_daily_lock)
+        self.assertFalse(analytic.run_daily)
+
+    def test_restore_without_run_daily_keeps_run_daily_unset(self):
+        # Status button "Publish (run daily unset)" on an archived analytic
+        analytic = self._set_status(self._create_locked_analytic(), 'ARCH')
+        analytic = self._set_status(analytic, 'PUB', run_daily=False)
+        self.assertFalse(analytic.run_daily)
+        self.assertFalse(analytic.run_daily_lock)
+        # Unlocked published analytic gets a next review date again
+        self.assertIsNotNone(analytic.analyticmeta.next_review_date)
+
+    def test_locked_published_analytic_keeps_run_daily(self):
+        # The lock still forces run_daily for other statuses
+        analytic = self._set_status(self._create_locked_analytic(), 'PUB', run_daily=False)
+        self.assertTrue(analytic.run_daily)
+        self.assertTrue(analytic.run_daily_lock)

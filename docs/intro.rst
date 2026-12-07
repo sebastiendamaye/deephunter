@@ -148,7 +148,7 @@ Analytic can have the following statuses:
 - **DRAFT**: Analytic newly created, under observation, not yet fully tested.
 - **PUB**: Published analytic, fully tested, and considered production ready. After some time, it will automatically move to **REVIEW**.
 - **REVIEW**: Analytic that was in **PUB** status for some time, and neeeds to be reviewed. Use the `review tab <#the-review-process>`_ to move forward.
-- **PENDING**: Analytic that has been reviewed, and is no longer considered valid for production. The run_daily flag will be automatically unset, and the analytic query should be updated ASAP.
+- **PENDING**: Analytic that has been reviewed, and is no longer considered valid for production. The run_daily and run_daily_lock flags will be automatically unset, and the analytic query should be updated ASAP.
 - **ARCH**: archived analytics. They will no longer appear in DeepHunter modules and reports, but are still in the database. To restore an archived analytic, refer to this `section <reports/archived_analytics.html#archived-analytics>`_.
 
 Clicking on the status in the analytic view will show a dropdown from which you can choose a new status. Choices are different depending on the current status and the run_daily_lock flag.
