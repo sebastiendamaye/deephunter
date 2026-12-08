@@ -132,3 +132,50 @@ class AnalyticRuleAndAnomalyFieldsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mcp_module.update_analytic(analytic_id=42, category="Lateral Movement", clear_category=True)
         mock_patch.assert_not_called()
+
+
+class AnalyticMatchStatisticsTests(unittest.TestCase):
+    """FR #374 - Match statistics, per-day stats, matched endpoints and list filters"""
+
+    def test_get_analytic_status_path(self):
+        with mock.patch.object(mcp_module, "_get", return_value={"ok": True}) as mock_get:
+            mcp_module.get_analytic_status(analytic_id=42)
+        mock_get.assert_called_once_with("/analytics/42/status/")
+
+    def test_get_analytic_stats_without_range(self):
+        with mock.patch.object(mcp_module, "_get", return_value={"ok": True}) as mock_get:
+            mcp_module.get_analytic_stats(analytic_id=42)
+        mock_get.assert_called_once_with("/analytics/42/stats/", params=None)
+
+    def test_get_analytic_stats_with_range(self):
+        with mock.patch.object(mcp_module, "_get", return_value={"ok": True}) as mock_get:
+            mcp_module.get_analytic_stats(analytic_id=42, start_date="2026-12-01", end_date="2026-12-07")
+        mock_get.assert_called_once_with(
+            "/analytics/42/stats/", params={"start_date": "2026-12-01", "end_date": "2026-12-07"}
+        )
+
+    def test_get_analytic_endpoints_default_limit(self):
+        with mock.patch.object(mcp_module, "_get", return_value={"ok": True}) as mock_get:
+            mcp_module.get_analytic_endpoints(analytic_id=42)
+        mock_get.assert_called_once_with("/analytics/42/endpoints/", params={"limit": 100})
+
+    def test_get_analytic_endpoints_no_limit_with_range(self):
+        with mock.patch.object(mcp_module, "_get", return_value={"ok": True}) as mock_get:
+            mcp_module.get_analytic_endpoints(analytic_id=42, start_date="2026-12-01", limit=None)
+        mock_get.assert_called_once_with("/analytics/42/endpoints/", params={"start_date": "2026-12-01"})
+
+    def test_list_analytics_without_filters(self):
+        with mock.patch.object(mcp_module, "_get", return_value=[]) as mock_get:
+            mcp_module.list_analytics()
+        mock_get.assert_called_once_with("/analytics/", params=None)
+
+    def test_list_analytics_sends_filters(self):
+        with mock.patch.object(mcp_module, "_get", return_value=[]) as mock_get:
+            mcp_module.list_analytics(
+                last_time_seen_before="2026-11-01", never_matched=False, min_distinct_endpoints=0
+            )
+        mock_get.assert_called_once_with("/analytics/", params={
+            "last_time_seen_before": "2026-11-01",
+            "never_matched": False,
+            "min_distinct_endpoints": 0,
+        })

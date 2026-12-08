@@ -143,12 +143,32 @@ Read-only (require ``qm.view_analytic``):
 - ``list_connectors``, ``list_categories``, ``list_tags``,
   ``list_mitre_techniques``, ``list_threats``, ``list_actors``,
   ``list_target_os``, ``list_vulnerabilities``
-- ``list_analytics``, ``get_analytic``
+- ``list_analytics`` -- optional filters ``last_time_seen_before``
+  (``YYYY-MM-DD``), ``never_matched`` and ``min_distinct_endpoints``, e.g. to
+  list analytics that have not matched in N days without pulling the stats of
+  every analytic.
+- ``get_analytic`` -- also returns ``modified_at`` / ``modified_by`` (date and
+  author of the latest change; ``modified_by`` is ``null`` for automated
+  changes), to spot recent changes before updating an analytic.
 - ``get_analytic_status`` -- report whether an analytic's stats run has
   completed (``state`` is ``running`` / ``complete`` / ``never_run``, with a
-  ``progress`` percentage) and, once complete, the number of distinct endpoints
-  it matched (``distinct_endpoints``). Poll it after ``create_analytic`` to wait
-  for the run and learn how prevalent the analytic is.
+  ``progress`` percentage) and, once complete, its match statistics:
+  ``last_time_seen`` (same value as the *last time seen* field of the UI),
+  ``first_time_seen``, ``total_hits``, ``days_with_hits``,
+  ``distinct_endpoints``, ``stats_generated_at`` and ``anomaly_flags``. Poll it
+  after ``create_analytic`` to wait for the run and learn how prevalent the
+  analytic is. Note that ``last_run_date`` is the last day covered by a run,
+  **not** a match date: use ``last_time_seen`` for the last match.
+- ``get_analytic_stats`` -- per-day statistics (``hits``, ``endpoints``,
+  z-scores and anomaly flags) for an optional ``start_date`` / ``end_date``
+  range, e.g. to review a soak period or a volume spike without running the
+  query again in the EDR. A missing day means the analytic did not run that
+  day, not that it had no hits.
+- ``get_analytic_endpoints`` (requires ``qm.view_endpoint``) -- endpoints
+  matched by an analytic, with ``days_matched``, ``first_seen`` and
+  ``last_seen``, for an optional date range (``limit`` defaults to 100;
+  ``endpoints_count`` is always the total). The number of hits per endpoint
+  is not stored, so endpoints are ranked by the number of days they matched.
 - ``list_saved_searches`` (requires ``qm.view_savedsearch``) -- list hunting
   packages (saved searches), to discover the exact name to pass to
   ``get_saved_search_endpoints``. **Only saved searches with "public"
@@ -237,6 +257,15 @@ Check an analytic's run status and its distinct-endpoint count
     "Has analytic 42 finished running? If so, how many distinct endpoints did
      it match?"
     "What's the status of the analytic I just created?"
+
+Review an analytic's matches (``get_analytic_status``,
+``get_analytic_stats``, ``get_analytic_endpoints``, ``list_analytics``)::
+
+    "When did analytic 42 last match, and on how many hosts?"
+    "Show the daily hits of analytic 42 over the last two weeks. Any spike?"
+    "Which hosts does analytic 42 match? Is host01 still matching since the
+     query change?"
+    "List the analytics that have not matched since November 1st."
 
 Query a hunting package / saved search (``list_saved_searches`` then
 ``get_saved_search_endpoints``)::

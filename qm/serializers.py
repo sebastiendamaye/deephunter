@@ -99,6 +99,9 @@ class AnalyticSerializer(serializers.ModelSerializer):
         help_text="List of sources (e.g. URLs), one per item.",
     )
     created_by = serializers.StringRelatedField(read_only=True)
+    # FR #374 - Date and author of the latest change (django-simple-history)
+    modified_at = serializers.SerializerMethodField()
+    modified_by = serializers.SerializerMethodField()
 
     class Meta:
         model = Analytic
@@ -110,11 +113,36 @@ class AnalyticSerializer(serializers.ModelSerializer):
             'vulnerabilities', 'emulation_validation', 'references',
             'create_rule', 'run_daily', 'run_daily_lock', 'dynamic_query',
             'anomaly_threshold_count', 'anomaly_threshold_endpoints',
-            'expiration_date',
+            'expiration_date', 'modified_at', 'modified_by',
         ]
         # repo is editable=False; created_by / pub_date / weighted_relevance
         # are managed by the server.
         read_only_fields = ['id', 'created_by', 'pub_date', 'weighted_relevance']
+
+    def _latest_history(self, obj):
+        # Cached per instance, as both modified_at and modified_by need it
+        if not hasattr(obj, '_latest_history'):
+            obj._latest_history = (
+                obj.history.select_related('history_user')
+                .order_by('-history_date', '-history_id').first()
+            )
+        return obj._latest_history
+
+    def get_modified_at(self, obj):
+        # The list/retrieve views annotate the value (see _with_audit_fields in
+        # qm/api.py) to avoid one query per analytic. Otherwise (e.g. the
+        # response of a create/update), it is read from the history.
+        if hasattr(obj, '_modified_at'):
+            return obj._modified_at
+        history = self._latest_history(obj)
+        return history.history_date if history else None
+
+    def get_modified_by(self, obj):
+        # null for automated changes (campaigns, expiration, max hosts, ...)
+        if hasattr(obj, '_modified_by'):
+            return obj._modified_by
+        history = self._latest_history(obj)
+        return history.history_user.username if history and history.history_user else None
 
     def validate_status(self, value):
         # Mirror the web UI: only DRAFT and PUB are allowed at creation time.

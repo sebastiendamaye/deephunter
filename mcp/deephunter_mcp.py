@@ -68,6 +68,11 @@ def _get(path: str, params: dict | None = None) -> Any:
     return _handle(client.get(path, params=params))
 
 
+def _drop_none(params: dict) -> dict:
+    """Remove the parameters that were not set (None), so they are not sent."""
+    return {k: v for k, v in params.items() if v is not None}
+
+
 def _post(path: str, payload: dict) -> Any:
     return _handle(client.post(path, json=payload))
 
@@ -151,42 +156,149 @@ def list_vulnerabilities() -> list[dict]:
 # --- Analytics -------------------------------------------------------------
 
 @mcp.tool()
-def list_analytics() -> list[dict]:
+def list_analytics(
+    last_time_seen_before: str | None = None,
+    never_matched: bool | None = None,
+    min_distinct_endpoints: int | None = None,
+) -> list[dict]:
     """List all analytics, except archived ones (status ARCH). Each item has
-    the same shape as get_analytic."""
-    return _get("/analytics/")
+    the same shape as get_analytic.
+
+    Optional filters (combined with AND), useful for hygiene reviews without
+    fetching the stats of every analytic:
+      - last_time_seen_before: date (YYYY-MM-DD). Only analytics whose last
+        match ("last time seen") is strictly before this date. Analytics that
+        never matched are excluded; use never_matched=True for those.
+      - never_matched: True for analytics that never matched (no last time
+        seen), False for analytics that matched at least once.
+      - min_distinct_endpoints: only analytics that matched at least this many
+        distinct endpoints (hostnames) over the retention window.
+    """
+    params = {
+        "last_time_seen_before": last_time_seen_before,
+        "never_matched": never_matched,
+        "min_distinct_endpoints": min_distinct_endpoints,
+    }
+    return _get("/analytics/", params=_drop_none(params) or None)
 
 
 @mcp.tool()
 def get_analytic(analytic_id: int) -> dict:
     """Retrieve a single analytic by its numeric id. Relations are returned
     as natural keys (connector name, category name, MITRE ids, ...).
-    Archived analytics (status ARCH) are not exposed and return a 404."""
+    Archived analytics (status ARCH) are not exposed and return a 404.
+
+    Also returns modified_at / modified_by: the date and author (username) of
+    the latest change to the analytic. modified_by is null for automated
+    changes (daily campaigns, expiration, ...). Check them before updating an
+    analytic, to spot recent changes made by someone else."""
     return _get(f"/analytics/{analytic_id}/")
 
 
 @mcp.tool()
 def get_analytic_status(analytic_id: int) -> dict:
     """Report whether an analytic's stats run has completed and, once complete,
-    how many distinct endpoints it matched.
+    its match statistics over the retention window (90 days by default).
 
     When an analytic is created (or its query changes), DeepHunter runs its
     query over the retention window as a background task. Use this tool to check
-    that run's progress and, on completion, learn how prevalent the analytic is
-    (its distinct-endpoint count). Returns:
+    that run's progress and, on completion, learn whether, when and how much the
+    analytic matched. Returns:
       - state: 'running' | 'complete' | 'never_run'.
       - progress: percentage 0-100 while running, 100 when complete, null when
         never run.
-      - last_run_date: date of the most recent run, or null.
+      - last_run_date: detection date (day covered) of the most recent run, or
+        null. This is NOT a match date: a run is recorded for every day the
+        analytic runs, even with no hits. A stats rebuild simulates all daily
+        runs of the retention window, so this is usually yesterday. Use
+        last_time_seen for the last match.
+      - last_time_seen: last day the analytic matched (the "last time seen"
+        field of the UI), or null if it never matched. Reset when the query
+        changes.
+      - first_time_seen: first day with hits within the retention window.
+      - total_hits: total number of hits over the retention window.
+      - days_with_hits: number of days with at least one hit.
       - distinct_endpoints: number of distinct endpoints (hostnames) matched
-        across all runs; populated only when state is 'complete' (null while
-        running or never run).
+        across all runs.
+      - stats_generated_at: when the latest stats were computed (stats
+        rebuild or daily campaign).
+      - anomaly_flags: anomaly detection of the latest day:
+        {date, hits_count: {zscore, threshold, anomaly},
+        endpoints: {zscore, threshold, anomaly}}. zscore is null when it could
+        not be computed; anomaly is true when zscore exceeds the threshold.
+
+    The stats fields are populated only when state is 'complete' (null while
+    running, as the stats are being rebuilt, or when never run, except
+    last_time_seen which can be set even if the stats were deleted).
 
     To wait for a freshly created analytic to finish, poll this tool until
-    `state` is 'complete', then read `distinct_endpoints`. Requires the
-    `qm.view_analytic` permission.
+    `state` is 'complete', then read the stats. For the per-day trend, use
+    get_analytic_stats; for the matched hosts, get_analytic_endpoints.
+    Requires the `qm.view_analytic` permission.
     """
     return _get(f"/analytics/{analytic_id}/status/")
+
+
+@mcp.tool()
+def get_analytic_stats(
+    analytic_id: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> dict:
+    """Return the per-day statistics of an analytic, as computed by DeepHunter
+    (the data behind the trend graph and anomaly detection of the UI), without
+    running the query again in the source EDR.
+
+    - start_date, end_date: optional, inclusive (YYYY-MM-DD, detection dates).
+      Defaults to the whole retention window (90 days by default).
+
+    Returns {analytic_id, name, state, start_date, end_date, days}, where days
+    is a list ordered by date of {date, hits, endpoints, zscore_count,
+    zscore_endpoints, anomaly_count, anomaly_endpoints}:
+      - hits: number of hits that day; endpoints: number of distinct endpoints.
+      - zscore_*: z-score against the previous days (null if not computable);
+        anomaly_*: true if the z-score exceeded the analytic's threshold.
+
+    A missing day means the analytic did not run that day (e.g. run_daily
+    unset, query error, or not created yet); it is NOT the same as a day with 0
+    hits. If state is 'running', the stats are being rebuilt and days is
+    partial: wait for get_analytic_status to report 'complete'.
+
+    Use it e.g. to check a soak period, a volume spike, or that a query change
+    removed false positives. Requires the `qm.view_analytic` permission.
+    """
+    params = _drop_none({"start_date": start_date, "end_date": end_date})
+    return _get(f"/analytics/{analytic_id}/stats/", params=params or None)
+
+
+@mcp.tool()
+def get_analytic_endpoints(
+    analytic_id: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    limit: int | None = 100,
+) -> dict:
+    """List the endpoints (hosts) matched by an analytic, with the number of
+    days each one matched.
+
+    - start_date, end_date: optional, inclusive (YYYY-MM-DD, detection dates).
+      Defaults to the whole retention window (90 days by default).
+    - limit: maximum number of endpoints returned (default 100, None for all).
+      endpoints_count is always the total, and truncated tells whether the
+      list was cut.
+
+    Returns {analytic_id, name, state, start_date, end_date, endpoints_count,
+    truncated, endpoints}, where endpoints is a list of {hostname, site,
+    days_matched, first_seen, last_seen}, ordered by days_matched descending,
+    then last_seen descending.
+
+    DeepHunter does not store the number of hits per endpoint (only the daily
+    total, see get_analytic_stats), so endpoints are ranked by the number of
+    days they matched. If state is 'running', the stats are being rebuilt and
+    the list is partial. Requires the `qm.view_endpoint` permission.
+    """
+    params = _drop_none({"start_date": start_date, "end_date": end_date, "limit": limit})
+    return _get(f"/analytics/{analytic_id}/endpoints/", params=params or None)
 
 
 @mcp.tool()

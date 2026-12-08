@@ -14,7 +14,9 @@ Analytics:
   POST /api/analytics/            Create an analytic
   GET  /api/analytics/<id>/       Retrieve an analytic
   PATCH /api/analytics/<id>/      Partially update an analytic (PUT for a full update)
-  GET  /api/analytics/<id>/status/ Run/completion status + distinct-endpoint count
+  GET  /api/analytics/<id>/status/ Run/completion status + match statistics
+  GET  /api/analytics/<id>/stats/  Per-day statistics (hits, endpoints, anomalies)
+  GET  /api/analytics/<id>/endpoints/ Matched endpoints with days matched
 
 Hunting packages (saved searches):
   GET  /api/saved-searches/                    List hunting packages
@@ -58,6 +60,9 @@ urlpatterns = [
     # Run/completion status of an analytic's stats regeneration, plus its
     # distinct-endpoint count once complete.
     path('analytics/<int:pk>/status/', api.AnalyticRunStatusView.as_view(), name='api_analytic_status'),
+    # FR #374 - Per-day statistics and matched endpoints of an analytic
+    path('analytics/<int:pk>/stats/', api.AnalyticStatsView.as_view(), name='api_analytic_stats'),
+    path('analytics/<int:pk>/endpoints/', api.AnalyticEndpointsView.as_view(), name='api_analytic_endpoints'),
 
     # Hunting packages (saved searches). The endpoints report takes the package
     # name as a `?name=` query parameter (names may contain spaces or slashes).

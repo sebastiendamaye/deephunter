@@ -17,11 +17,14 @@ must hold 'qm.view_analytic' to read, 'qm.add_analytic' to create and
 'qm.change_analytic' to update (see StrictDjangoModelPermissions below).
 Changing an analytic's status additionally requires 'qm.change_analytic_status'.
 """
-from django.db.models import Count, Q
+from datetime import date
+
+from django.db.models import Count, Max, Min, OuterRef, Q, Subquery, Sum
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 
 from rest_framework import generics, permissions, status, viewsets
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -50,6 +53,97 @@ class StrictDjangoModelPermissions(permissions.DjangoModelPermissions):
     perms_map['OPTIONS'] = ['%(app_label)s.view_%(model_name)s']
 
 
+# --- Helpers ---------------------------------------------------------------
+
+# Value stored in Snapshot.zscore_* when the z-score could not be computed
+# (NaN, e.g. all values identical). See regenerate_stats() in qm/tasks.py.
+ZSCORE_UNDEFINED = -9999
+
+
+def _parse_date_param(request, name):
+    """Return the ``name`` query parameter as a date (YYYY-MM-DD), or None if absent."""
+    value = request.query_params.get(name)
+    if value in (None, ''):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValidationError({name: f"Invalid date '{value}'. Expected format: YYYY-MM-DD."})
+
+
+def _parse_date_range(request):
+    """Return the (start_date, end_date) query parameters, validated (both optional, inclusive)."""
+    start_date = _parse_date_param(request, 'start_date')
+    end_date = _parse_date_param(request, 'end_date')
+    if start_date and end_date and start_date > end_date:
+        raise ValidationError({'start_date': 'start_date must be earlier than or equal to end_date.'})
+    return start_date, end_date
+
+
+def _parse_bool_param(request, name):
+    """Return the ``name`` query parameter as a boolean, or None if absent."""
+    value = request.query_params.get(name)
+    if value in (None, ''):
+        return None
+    if value.lower() in ('true', '1', 'yes'):
+        return True
+    if value.lower() in ('false', '0', 'no'):
+        return False
+    raise ValidationError({name: f"Invalid boolean '{value}'. Expected 'true' or 'false'."})
+
+
+def _parse_int_param(request, name, min_value=0):
+    """Return the ``name`` query parameter as an integer (>= min_value), or None if absent."""
+    value = request.query_params.get(name)
+    if value in (None, ''):
+        return None
+    try:
+        value = int(value)
+    except ValueError:
+        raise ValidationError({name: f"Invalid integer '{value}'."})
+    if value < min_value:
+        raise ValidationError({name: f"Must be greater than or equal to {min_value}."})
+    return value
+
+
+def _run_state(analytic):
+    """
+    Return the stats run state of an analytic: 'running' (a regenerate_stats
+    task is in progress), 'never_run' (no snapshot) or 'complete'.
+
+    A TasksStatus row keyed on the analytic name means a run is in progress; it
+    is deleted by regenerate_stats() once the run completes. While running, the
+    analytic's snapshots are being rebuilt, so its stats are partial.
+    """
+    if TasksStatus.objects.filter(taskname=analytic.name).exists():
+        return 'running'
+    if not Snapshot.objects.filter(analytic=analytic).exists():
+        return 'never_run'
+    return 'complete'
+
+
+def _zscore(value):
+    """Map the 'undefined' z-score sentinel to None."""
+    return None if value == ZSCORE_UNDEFINED else value
+
+
+def _with_audit_fields(queryset):
+    """
+    Annotate analytics with the date and author of their latest change, taken
+    from django-simple-history (read by AnalyticSerializer as modified_at /
+    modified_by). Done in SQL to avoid one history query per analytic in lists.
+    """
+    latest_history = (
+        Analytic.history.model.objects
+        .filter(id=OuterRef('pk'))
+        .order_by('-history_date', '-history_id')
+    )
+    return queryset.annotate(
+        _modified_at=Subquery(latest_history.values('history_date')[:1]),
+        _modified_by=Subquery(latest_history.values('history_user__username')[:1]),
+    )
+
+
 class AnalyticListCreateView(generics.ListCreateAPIView):
     """
     GET  /api/analytics/       List analytics (archived ones are excluded).
@@ -58,10 +152,44 @@ class AnalyticListCreateView(generics.ListCreateAPIView):
     Creation mirrors the web UI: created_by is set to the authenticated user,
     only DRAFT/PUB status is accepted, and the model's save()/signals handle
     AnalyticMeta creation, optional remote rule sync, and stats regeneration.
+
+    FR #374 - Optional filters on the list (query-string parameters):
+      - ``last_time_seen_before=YYYY-MM-DD``: analytics whose last match is
+        strictly before this date (analytics that never matched are excluded;
+        use ``never_matched`` for those).
+      - ``never_matched=true|false``: analytics that never matched (no
+        last_time_seen) / that matched at least once.
+      - ``min_distinct_endpoints=N``: analytics that matched at least N
+        distinct endpoints (hostnames) over the retention window.
     """
     queryset = Analytic.objects.exclude(status='ARCH').order_by('name')
     serializer_class = AnalyticSerializer
     permission_classes = [StrictDjangoModelPermissions]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # Only annotate and filter on reads: a POST response is serialized
+        # from the new instance (audit fields read from its history).
+        if self.request.method != 'GET':
+            return queryset
+        queryset = _with_audit_fields(queryset)
+
+        last_time_seen_before = _parse_date_param(self.request, 'last_time_seen_before')
+        if last_time_seen_before is not None:
+            queryset = queryset.filter(analyticmeta__last_time_seen__lt=last_time_seen_before)
+
+        never_matched = _parse_bool_param(self.request, 'never_matched')
+        if never_matched is not None:
+            queryset = queryset.filter(analyticmeta__last_time_seen__isnull=never_matched)
+
+        min_distinct_endpoints = _parse_int_param(self.request, 'min_distinct_endpoints')
+        if min_distinct_endpoints is not None:
+            # Same computation as distinct_endpoints in the status endpoint
+            queryset = queryset.annotate(
+                _distinct_endpoints=Count('snapshot__endpoint__hostname', distinct=True)
+            ).filter(_distinct_endpoints__gte=min_distinct_endpoints)
+
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -87,13 +215,21 @@ class AnalyticRetrieveUpdateView(generics.RetrieveUpdateAPIView):
     serializer_class = AnalyticSerializer
     permission_classes = [StrictDjangoModelPermissions]
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # Only annotate on reads: after an update, the annotation would hold the
+        # pre-update values, so the serializer reads the history instead.
+        if self.request.method == 'GET':
+            queryset = _with_audit_fields(queryset)
+        return queryset
+
 
 class AnalyticRunStatusView(APIView):
     """
     GET /api/analytics/<id>/status/
 
     Report the completion status of an analytic's stats run and, once the run
-    has completed, the number of distinct endpoints the analytic matched.
+    has completed, its match statistics over the retention window.
 
     DeepHunter runs an analytic's query over the retention window as a Celery
     task (``regenerate_stats``), which is triggered automatically when an
@@ -108,10 +244,24 @@ class AnalyticRunStatusView(APIView):
       - ``state``: one of ``running`` | ``complete`` | ``never_run``.
       - ``progress``: percentage 0-100 while ``running``; 100 when ``complete``;
         null when ``never_run``.
-      - ``last_run_date``: date of the most recent snapshot, or null.
+      - ``last_run_date``: detection date (day covered) of the most recent
+        snapshot, or null. This is NOT a match date: a snapshot is recorded for
+        every day the analytic runs, even with no hits.
       - ``distinct_endpoints``: number of distinct endpoints (hostnames) matched
-        across all of the analytic's runs; populated only when ``complete``
-        (null while running or never run).
+        across all of the analytic's runs.
+      - FR #374 - ``last_time_seen``: last day the analytic matched (the "last
+        time seen" field of the UI). Also returned when ``never_run`` (e.g.
+        stats deleted after the last match).
+      - FR #374 - ``first_time_seen``: first day with hits in the retention window.
+      - FR #374 - ``total_hits``: total number of hits over the retention window.
+      - FR #374 - ``days_with_hits``: number of days with at least one hit.
+      - FR #374 - ``stats_generated_at``: when the latest snapshot was
+        computed (end of the stats rebuild or of the daily campaign).
+      - FR #374 - ``anomaly_flags``: z-score and anomaly flag of the latest
+        snapshot, for the hit count and the endpoint count.
+
+    Stats fields are populated only when ``complete`` (null while ``running``,
+    as the stats are being rebuilt, or when ``never_run``).
 
     Read access requires the ``qm.view_analytic`` permission, like the other
     read endpoints.
@@ -122,33 +272,40 @@ class AnalyticRunStatusView(APIView):
     permission_classes = [StrictDjangoModelPermissions]
 
     def get(self, request, pk):
-        analytic = get_object_or_404(self.queryset, pk=pk)
+        analytic = get_object_or_404(self.queryset.select_related('analyticmeta'), pk=pk)
+
+        response = {
+            'id': analytic.id,
+            'name': analytic.name,
+            'state': None,
+            'progress': None,
+            'last_run_date': None,
+            'distinct_endpoints': None,
+            'last_time_seen': None,
+            'first_time_seen': None,
+            'total_hits': None,
+            'days_with_hits': None,
+            'stats_generated_at': None,
+            'anomaly_flags': None,
+        }
 
         # A TasksStatus row keyed on the analytic name means a run is in
         # progress; it is deleted by regenerate_stats() once the run completes.
         task = TasksStatus.objects.filter(taskname=analytic.name).first()
         if task is not None:
-            return Response({
-                'id': analytic.id,
-                'name': analytic.name,
-                'state': 'running',
-                'progress': round(task.progress, 1),
-                'last_run_date': None,
-                'distinct_endpoints': None,
-            })
+            response.update(state='running', progress=round(task.progress, 1))
+            return Response(response)
+
+        # last_time_seen is kept in AnalyticMeta (same field as the UI)
+        response['last_time_seen'] = analytic.analyticmeta.last_time_seen
 
         # No task row: the run is not in progress. If there is no snapshot at
         # all, the analytic has never been run.
-        last_snapshot = Snapshot.objects.filter(analytic=analytic).order_by('-date').first()
+        snapshots = Snapshot.objects.filter(analytic=analytic)
+        last_snapshot = snapshots.select_related('campaign').order_by('-date', '-id').first()
         if last_snapshot is None:
-            return Response({
-                'id': analytic.id,
-                'name': analytic.name,
-                'state': 'never_run',
-                'progress': None,
-                'last_run_date': None,
-                'distinct_endpoints': None,
-            })
+            response['state'] = 'never_run'
+            return Response(response)
 
         # Completed run: count distinct endpoints (hostnames) across all of the
         # analytic's snapshots (same computation as the web trend view).
@@ -159,13 +316,168 @@ class AnalyticRunStatusView(APIView):
             .distinct()
             .count()
         )
+        hits = snapshots.filter(hits_count__gt=0).aggregate(
+            first_time_seen=Min('date'),
+            total_hits=Sum('hits_count'),
+            days_with_hits=Count('date', distinct=True),
+        )
+        campaign = last_snapshot.campaign
+        response.update(
+            state='complete',
+            progress=100.0,
+            last_run_date=last_snapshot.date,
+            distinct_endpoints=distinct_endpoints,
+            first_time_seen=hits['first_time_seen'],
+            total_hits=hits['total_hits'] or 0,
+            days_with_hits=hits['days_with_hits'],
+            # date_end is not set yet while the daily campaign is still running
+            stats_generated_at=campaign.date_end or campaign.date_start,
+            anomaly_flags={
+                'date': last_snapshot.date,
+                'hits_count': {
+                    'zscore': _zscore(last_snapshot.zscore_count),
+                    'threshold': analytic.anomaly_threshold_count,
+                    'anomaly': last_snapshot.anomaly_alert_count,
+                },
+                'endpoints': {
+                    'zscore': _zscore(last_snapshot.zscore_endpoints),
+                    'threshold': analytic.anomaly_threshold_endpoints,
+                    'anomaly': last_snapshot.anomaly_alert_endpoints,
+                },
+            },
+        )
+        return Response(response)
+
+
+class AnalyticStatsView(APIView):
+    """
+    GET /api/analytics/<id>/stats/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD
+
+    FR #374 - Per-day statistics of an analytic (one entry per snapshot), as
+    used by the trend graph and the anomaly detection of the web UI.
+
+    ``start_date`` and ``end_date`` are optional and inclusive (detection
+    dates). By default, all stored snapshots are returned, i.e. the whole
+    retention window.
+
+    Days without an entry are days the analytic did not run (e.g. run_daily
+    unset, query error, or before its creation): they are NOT filled with
+    zeros, so that "not run" can be told apart from "run, no hits".
+
+    Response fields:
+      - ``analytic_id``, ``name``.
+      - ``state``: ``running`` | ``complete`` | ``never_run``. While
+        ``running``, the stats are being rebuilt and ``days`` is partial.
+      - ``start_date``, ``end_date``: the requested range (null if not set).
+      - ``days``: list of ``{date, hits, endpoints, zscore_count,
+        zscore_endpoints, anomaly_count, anomaly_endpoints}``, ordered by date.
+        ``zscore_*`` is null when it could not be computed.
+
+    Requires the ``qm.view_analytic`` permission.
+    """
+    queryset = Analytic.objects.exclude(status='ARCH')
+    permission_classes = [StrictDjangoModelPermissions]
+
+    def get(self, request, pk):
+        analytic = get_object_or_404(self.queryset, pk=pk)
+        start_date, end_date = _parse_date_range(request)
+
+        snapshots = Snapshot.objects.filter(analytic=analytic)
+        if start_date:
+            snapshots = snapshots.filter(date__gte=start_date)
+        if end_date:
+            snapshots = snapshots.filter(date__lte=end_date)
+
+        days = [
+            {
+                'date': s.date,
+                'hits': s.hits_count,
+                'endpoints': s.hits_endpoints,
+                'zscore_count': _zscore(s.zscore_count),
+                'zscore_endpoints': _zscore(s.zscore_endpoints),
+                'anomaly_count': s.anomaly_alert_count,
+                'anomaly_endpoints': s.anomaly_alert_endpoints,
+            }
+            for s in snapshots.order_by('date', 'id')
+        ]
+
         return Response({
-            'id': analytic.id,
+            'analytic_id': analytic.id,
             'name': analytic.name,
-            'state': 'complete',
-            'progress': 100.0,
-            'last_run_date': last_snapshot.date,
-            'distinct_endpoints': distinct_endpoints,
+            'state': _run_state(analytic),
+            'start_date': start_date,
+            'end_date': end_date,
+            'days': days,
+        })
+
+
+class AnalyticEndpointsView(APIView):
+    """
+    GET /api/analytics/<id>/endpoints/?start_date=&end_date=&limit=
+
+    FR #374 - Endpoints matched by an analytic, with the number of days each
+    endpoint matched.
+
+    ``start_date`` and ``end_date`` are optional and inclusive (detection
+    dates); by default, the whole retention window. ``limit`` optionally caps
+    the number of endpoints returned (``endpoints_count`` is always the total).
+
+    The number of hits per endpoint is not stored by DeepHunter (only the total
+    per day is, see the stats endpoint), so endpoints are ranked by the number
+    of days they matched.
+
+    Response fields:
+      - ``analytic_id``, ``name``.
+      - ``state``: ``running`` | ``complete`` | ``never_run``. While
+        ``running``, the stats are being rebuilt and the list is partial.
+      - ``start_date``, ``end_date``: the requested range (null if not set).
+      - ``endpoints_count``: number of distinct endpoints (hostname/site pairs).
+      - ``truncated``: true if ``limit`` cut the list.
+      - ``endpoints``: list of ``{hostname, site, days_matched, first_seen,
+        last_seen}``, ordered by ``days_matched`` descending, then
+        ``last_seen`` descending, then hostname.
+
+    Requires 'qm.view_endpoint' (matching the web endpoints report).
+    """
+    # DjangoModelPermissions resolves the required perm from this model, so a
+    # GET here maps to 'qm.view_endpoint'.
+    queryset = Endpoint.objects.all()
+    permission_classes = [StrictDjangoModelPermissions]
+
+    def get(self, request, pk):
+        analytic = get_object_or_404(Analytic.objects.exclude(status='ARCH'), pk=pk)
+        start_date, end_date = _parse_date_range(request)
+        limit = _parse_int_param(request, 'limit', min_value=1)
+
+        endpoints = Endpoint.objects.filter(snapshot__analytic=analytic)
+        if start_date:
+            endpoints = endpoints.filter(snapshot__date__gte=start_date)
+        if end_date:
+            endpoints = endpoints.filter(snapshot__date__lte=end_date)
+        endpoints = list(
+            endpoints
+            .values('hostname', 'site')
+            .annotate(
+                days_matched=Count('snapshot__date', distinct=True),
+                first_seen=Min('snapshot__date'),
+                last_seen=Max('snapshot__date'),
+            )
+            .order_by('-days_matched', '-last_seen', 'hostname')
+        )
+
+        endpoints_count = len(endpoints)
+        if limit is not None:
+            endpoints = endpoints[:limit]
+
+        return Response({
+            'analytic_id': analytic.id,
+            'name': analytic.name,
+            'state': _run_state(analytic),
+            'start_date': start_date,
+            'end_date': end_date,
+            'endpoints_count': endpoints_count,
+            'truncated': len(endpoints) < endpoints_count,
+            'endpoints': endpoints,
         })
 
 

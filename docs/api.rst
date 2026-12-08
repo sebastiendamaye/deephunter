@@ -134,7 +134,8 @@ Authorization
 The API reuses DeepHunter's existing Django model permissions. The user tied
 to the token must hold the relevant permissions:
 
-* ``qm.view_analytic`` — to list/retrieve analytics and read run status.
+* ``qm.view_analytic`` — to list/retrieve analytics and read their run status
+  and per-day statistics.
 * ``qm.add_analytic`` — to create analytics.
 * ``qm.change_analytic`` — to update analytics (``PATCH`` / ``PUT``).
 * ``qm.change_analytic_status`` — additionally required when an update changes
@@ -142,7 +143,8 @@ to the token must hold the relevant permissions:
 * ``qm.view_tag`` — to list tags.
 * ``qm.add_tag`` — to create tags.
 * ``qm.view_savedsearch`` — to list hunting packages (saved searches).
-* ``qm.view_endpoint`` — to read a hunting package's matching endpoints.
+* ``qm.view_endpoint`` — to read the endpoints matched by an analytic or a
+  hunting package.
 
 It is recommended to create a dedicated service account for the AI assistant,
 grant it only these permissions, and use its token.
@@ -154,7 +156,8 @@ Analytics
 ---------
 
 ``GET /api/analytics/``
-    List all analytics, except archived ones (status ``ARCH``).
+    List all analytics, except archived ones (status ``ARCH``). Optional
+    filters are available, see `List analytics`_ below.
 
 ``POST /api/analytics/``
     Create a new analytic. ``created_by`` is set automatically to the
@@ -164,7 +167,10 @@ Analytics
     detection-rule sync, and automatic stats regeneration).
 
 ``GET /api/analytics/<id>/``
-    Retrieve a single analytic.
+    Retrieve a single analytic. The read-only ``modified_at`` and
+    ``modified_by`` fields give the date and author of its latest change
+    (``modified_by`` is ``null`` for automated changes, e.g. by the daily
+    campaign or the expiration script).
 
 .. note::
 
@@ -180,8 +186,16 @@ Analytics
 
 ``GET /api/analytics/<id>/status/``
     Report the run/completion status of the analytic's stats regeneration and,
-    once complete, the number of distinct endpoints it matched. See
-    `Analytic run status`_ below.
+    once complete, its match statistics (last time seen, hits, distinct
+    endpoints, anomalies). See `Analytic run status`_ below.
+
+``GET /api/analytics/<id>/stats/``
+    Per-day statistics of the analytic (hits, endpoints, anomaly detection).
+    See `Analytic statistics`_ below.
+
+``GET /api/analytics/<id>/endpoints/``
+    Endpoints matched by the analytic, with the number of days each one
+    matched. See `Analytic endpoints`_ below. Requires ``qm.view_endpoint``.
 
 Related objects are referenced by their **natural keys**, not database IDs:
 
@@ -452,6 +466,25 @@ List analytics
 Returns a JSON array of analytics (archived ones excluded), each in the same
 shape as a single retrieve (see below).
 
+Optional query-string filters (combined with ``AND``), e.g. for hygiene
+reviews:
+
+* ``last_time_seen_before=YYYY-MM-DD`` — analytics whose last match is strictly
+  before this date. Analytics that never matched are excluded (use
+  ``never_matched``).
+* ``never_matched=true|false`` — analytics that never matched / that matched at
+  least once.
+* ``min_distinct_endpoints=N`` — analytics that matched at least ``N`` distinct
+  endpoints (hostnames) over the retention window.
+
+.. code-block:: bash
+
+    # Analytics that have not matched since November 1st
+    curl "https://deephunter.domain.tld/api/analytics/?last_time_seen_before=2026-11-01" \
+         -H "Authorization: Token $TOKEN"
+
+An invalid filter value returns ``400 Bad Request``.
+
 Read a single analytic
 ----------------------
 
@@ -495,7 +528,9 @@ Response (relations are returned as natural keys, not database IDs)::
         "dynamic_query": false,
         "anomaly_threshold_count": null,
         "anomaly_threshold_endpoints": null,
-        "expiration_date": null
+        "expiration_date": null,
+        "modified_at": "2026-12-07T16:12:45.123456+01:00",
+        "modified_by": "svc-ai-assistant"
     }
 
 A request for an unknown or archived ``id`` returns ``404 Not Found``.
@@ -506,8 +541,9 @@ Analytic run status
 When an analytic is created (or its query changes), DeepHunter runs its query
 over the retention window as a background Celery task (``regenerate_stats``).
 This endpoint lets a client poll that run to completion and, once complete,
-read how many distinct endpoints the analytic matched — a measure of the
-analytic's prevalence/noisiness.
+read the analytic's match statistics: whether, when and how much it matched,
+and how many distinct endpoints — a measure of the analytic's
+prevalence/noisiness.
 
 .. code-block:: bash
 
@@ -522,7 +558,13 @@ While the run is in progress (``state`` is ``running``)::
         "state": "running",
         "progress": 63.3,
         "last_run_date": null,
-        "distinct_endpoints": null
+        "distinct_endpoints": null,
+        "last_time_seen": null,
+        "first_time_seen": null,
+        "total_hits": null,
+        "days_with_hits": null,
+        "stats_generated_at": null,
+        "anomaly_flags": null
     }
 
 Once the run has completed (``state`` is ``complete``)::
@@ -533,11 +575,22 @@ Once the run has completed (``state`` is ``complete``)::
         "state": "complete",
         "progress": 100.0,
         "last_run_date": "2026-08-17",
-        "distinct_endpoints": 128
+        "distinct_endpoints": 128,
+        "last_time_seen": "2026-08-16",
+        "first_time_seen": "2026-05-21",
+        "total_hits": 9271,
+        "days_with_hits": 37,
+        "stats_generated_at": "2026-08-18T02:14:09.512301+02:00",
+        "anomaly_flags": {
+            "date": "2026-08-17",
+            "hits_count": {"zscore": -0.42, "threshold": 2, "anomaly": false},
+            "endpoints": {"zscore": null, "threshold": 2, "anomaly": false}
+        }
     }
 
-If the analytic has never been run, ``state`` is ``never_run`` and both
-``last_run_date`` and ``distinct_endpoints`` are ``null``.
+If the analytic has never been run, ``state`` is ``never_run`` and all the
+stats fields are ``null``, except ``last_time_seen``, which may still be set
+(e.g. if the stats were deleted after the last match).
 
 Fields:
 
@@ -545,13 +598,31 @@ Fields:
   finished and results are available), or ``never_run`` (no snapshot exists).
 * ``progress`` — completion percentage ``0``–``100`` while ``running``,
   ``100`` when ``complete``, ``null`` when ``never_run``.
-* ``last_run_date`` — date of the most recent snapshot, or ``null``.
+* ``last_run_date`` — detection date (day covered) of the most recent
+  snapshot, or ``null``. This is **not** a match date: a snapshot is recorded
+  for every day the analytic runs, even without hits, and a stats rebuild
+  simulates all the daily runs of the retention window. Use
+  ``last_time_seen`` for the last match.
 * ``distinct_endpoints`` — number of distinct endpoints (hostnames) matched
-  across all of the analytic's runs; populated **only** when ``complete``.
+  across all of the analytic's runs.
+* ``last_time_seen`` — last day the analytic matched (the *last time seen*
+  field of the web UI), or ``null`` if it never matched. Reset when the query
+  changes.
+* ``first_time_seen`` — first day with hits within the retention window.
+* ``total_hits`` — total number of hits over the retention window.
+* ``days_with_hits`` — number of days with at least one hit.
+* ``stats_generated_at`` — when the latest snapshot was computed (end of the
+  stats rebuild, or of the daily campaign).
+* ``anomaly_flags`` — anomaly detection of the latest snapshot, for the hit
+  count and the endpoint count: z-score (``null`` when it cannot be computed),
+  the analytic's threshold, and whether the z-score exceeds it.
+
+The stats fields are populated **only** when ``complete``: while ``running``,
+the stats are being rebuilt and would be partial.
 
 Typical usage from a client that just created an analytic: poll this endpoint
-(e.g. every few seconds) until ``state`` is ``complete``, then read
-``distinct_endpoints``. Requires ``qm.view_analytic``.
+(e.g. every few seconds) until ``state`` is ``complete``, then read the stats.
+Requires ``qm.view_analytic``.
 
 When a regeneration is triggered, all existing stats of the analytic are
 deleted first, so the run starts from a pristine state (the trend graph never
@@ -560,6 +631,80 @@ a run is still in progress (e.g. through ``PATCH /api/analytics/<id>/``), the
 running regeneration is cancelled and a new run starts from scratch with the
 new query. ``progress`` therefore restarts from ``0``. Only one regeneration runs at a time for a given analytic, and renaming
 an analytic during a run does not lose track of it.
+
+Analytic statistics
+-------------------
+
+Per-day statistics of an analytic, one entry per snapshot (the data behind the
+trend graph and anomaly detection of the web UI). ``start_date`` and
+``end_date`` are optional and inclusive (detection dates); by default, the
+whole retention window is returned.
+
+.. code-block:: bash
+
+    curl "https://deephunter.domain.tld/api/analytics/42/stats/?start_date=2026-12-04&end_date=2026-12-05" \
+         -H "Authorization: Token $TOKEN"
+
+Response::
+
+    {
+        "analytic_id": 42,
+        "name": "Suspicious rundll32 network activity",
+        "state": "complete",
+        "start_date": "2026-12-04",
+        "end_date": "2026-12-05",
+        "days": [
+            {"date": "2026-12-04", "hits": 9271, "endpoints": 21,
+             "zscore_count": 3.4, "zscore_endpoints": 2.8,
+             "anomaly_count": true, "anomaly_endpoints": true},
+            {"date": "2026-12-05", "hits": 0, "endpoints": 0,
+             "zscore_count": -0.3, "zscore_endpoints": -0.4,
+             "anomaly_count": false, "anomaly_endpoints": false}
+        ]
+    }
+
+Days without an entry are days the analytic did not run (e.g. ``run_daily``
+unset or query error): they are not filled with zeros, so "not run" can be told
+apart from "run, no hits". While ``state`` is ``running``, the stats are being
+rebuilt and ``days`` is partial. Requires ``qm.view_analytic``.
+
+Analytic endpoints
+------------------
+
+Endpoints matched by an analytic, with ``days_matched`` (number of days the
+endpoint matched), ``first_seen`` and ``last_seen``. ``start_date`` and
+``end_date`` are optional and inclusive (detection dates; whole retention
+window by default). ``limit`` optionally caps the number of endpoints returned;
+``endpoints_count`` is always the total, and ``truncated`` tells whether the
+list was cut.
+
+.. code-block:: bash
+
+    curl "https://deephunter.domain.tld/api/analytics/42/endpoints/?limit=2" \
+         -H "Authorization: Token $TOKEN"
+
+Response::
+
+    {
+        "analytic_id": 42,
+        "name": "Suspicious rundll32 network activity",
+        "state": "complete",
+        "start_date": null,
+        "end_date": null,
+        "endpoints_count": 21,
+        "truncated": true,
+        "endpoints": [
+            {"hostname": "host01", "site": "Paris", "days_matched": 12,
+             "first_seen": "2026-11-20", "last_seen": "2026-12-04"},
+            {"hostname": "host02", "site": "Paris", "days_matched": 1,
+             "first_seen": "2026-12-03", "last_seen": "2026-12-03"}
+        ]
+    }
+
+Endpoints are ordered by ``days_matched`` (descending), then ``last_seen``
+(descending), then hostname. DeepHunter does not store the number of hits per
+endpoint (only the daily total, see `Analytic statistics`_). Requires
+``qm.view_endpoint``.
 
 Create an analytic (minimal)
 ----------------------------

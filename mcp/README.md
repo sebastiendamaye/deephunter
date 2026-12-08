@@ -75,7 +75,17 @@ Read-only (need `qm.view_analytic`):
 
 - `list_connectors`, `list_categories`, `list_tags`, `list_mitre_techniques`,
   `list_threats`, `list_actors`, `list_target_os`, `list_vulnerabilities`
-- `list_analytics`, `get_analytic(analytic_id)`
+- `list_analytics(last_time_seen_before?, never_matched?, min_distinct_endpoints?)`
+- `get_analytic(analytic_id)` (includes `modified_at` / `modified_by`)
+- `get_analytic_status(analytic_id)`: stats run state and match statistics
+  (`last_time_seen`, `first_time_seen`, `total_hits`, `days_with_hits`,
+  `distinct_endpoints`, `stats_generated_at`, `anomaly_flags`).
+  `last_run_date` is the last day covered by a run, not a match date.
+- `get_analytic_stats(analytic_id, start_date?, end_date?)`: per-day hits,
+  endpoints and anomaly flags.
+- `get_analytic_endpoints(analytic_id, start_date?, end_date?, limit=100)`
+  (needs `qm.view_endpoint`): matched endpoints with `days_matched`,
+  `first_seen` and `last_seen`.
 
 Write:
 
