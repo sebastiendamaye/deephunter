@@ -21,7 +21,30 @@ def kql(query):
     return parse_query(query, KQL)
 
 
+IMPLICIT_AND = ("dataSource.name='SentinelOne' endpoint.os='linux' event.type='Process Creation' "
+                "tgt.process.cmdline contains:anycase ('secretsdump','getTGT')")
+
+
 class ParseTests(unittest.TestCase):
+
+    def test_powerquery_implicit_and(self):
+        parsed = pq(IMPLICIT_AND)
+        self.assertTrue(parsed.ok, parsed.error)
+        self.assertTrue(parsed.conjunctive)
+        self.assertEqual(len(parsed.predicates), 4)
+        explicit = IMPLICIT_AND.replace("' ", "' AND ")
+        self.assertEqual(parsed.canonical, pq(explicit).canonical)
+
+    def test_powerquery_implicit_and_with_negation_and_regex(self):
+        parsed = pq("endpoint.os='linux' !(src.process.name in:anycase ('a','b')) "
+                    "tgt.process.cmdline matches '\\bpip\\s+install' not src.process.user = 'root'")
+        self.assertTrue(parsed.ok, parsed.error)
+        self.assertFalse(parsed.conjunctive)
+        self.assertEqual(len(parsed.predicates), 4)
+        self.assertIn('not ( src.process.name in:anycase (a,b) )', parsed.canonical)
+
+    def test_kql_requires_explicit_and(self):
+        self.assertFalse(kql("T | where a == 'x' b == 'y'").ok)
 
     def test_powerquery_conjunction(self):
         parsed = pq(S1_PSEXEC)
@@ -91,6 +114,16 @@ class ParseTests(unittest.TestCase):
             {"users", "appdata", "local", "temp", "temp1"},
         )
         self.assertIn("psexec.exe", pq(S1_PSEXEC).values)
+
+    def test_regex_escapes_are_not_terms(self):
+        self.assertEqual(value_terms("\\bpip3?\\s+install", regex=True), {"pip3", "install"})
+        self.assertIn("bpip3", value_terms("\\bpip3"))  # not a regex: kept as is
+        parsed = pq("tgt.process.cmdline matches '\\bcertutil\\s'")
+        self.assertEqual(parsed.values, {"certutil"})
+
+    def test_ignored_fields_give_no_terms(self):
+        parsed = parse_query(IMPLICIT_AND, POWERQUERY, {'endpoint.os', 'event.type', 'datasource.name'})
+        self.assertEqual(parsed.values, {"secretsdump", "gettgt"})
 
 
 class ClassifyTests(unittest.TestCase):
@@ -168,9 +201,29 @@ class ClassifyTests(unittest.TestCase):
         result = self.assertType(pq(S1_PSEXEC), kql(KQL_AKAMAI), 'unassessed')
         self.assertIsNone(result['similarity'])
 
-    def test_unreadable_queries_compared_as_text(self):
-        result = self.assertType(pq("a = 'x' + b"), pq("a = 'x' + c"), 'complementary')
+    def test_unreadable_queries_compared_as_text_are_unassessed(self):
+        # Containment can't be assessed from text: unassessed (not complementary)
+        result = self.assertType(pq("a = 'x' + b"), pq("a = 'x' + c"), 'unassessed')
         self.assertEqual(result['method'], 'similarity')
+        self.assertIsNotNone(result['similarity'])
+        self.assertIn('Neither query', result['reasoning'])
+
+    def test_unreadable_identical_text_is_a_duplicate(self):
+        self.assertType(pq("a = 'x' + b"), pq("a  =  'x' + b"), 'duplicate')
+
+    def test_implicit_and_contained_in(self):
+        # Most SentinelOne analytics join conditions with spaces only
+        existing = pq(IMPLICIT_AND)
+        candidate = pq(IMPLICIT_AND + " src.process.user = 'root'")
+        self.assertTrue(existing.containment_assessable, existing.error)
+        self.assertType(candidate, existing, 'contained_in')
+
+    def test_contains_list_subset_is_contained_in(self):
+        self.assertType(
+            pq(IMPLICIT_AND.replace("('secretsdump','getTGT')", "'SecretsDump'")),
+            pq(IMPLICIT_AND),
+            'contained_in',
+        )
 
 
 if __name__ == '__main__':

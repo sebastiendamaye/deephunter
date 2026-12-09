@@ -4,6 +4,9 @@ from unittest import mock
 
 os.environ.setdefault("DEEPHUNTER_API_TOKEN", "test-token")
 
+import httpx
+from mcp.server.mcpserver.exceptions import ToolError
+
 import mcp.deephunter_mcp as mcp_module
 
 
@@ -72,7 +75,7 @@ class AnalyticSchedulingAndExpirationTests(unittest.TestCase):
 
     def test_update_analytic_rejects_date_and_clear_together(self):
         with mock.patch.object(mcp_module, "_patch") as mock_patch:
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ToolError):
                 mcp_module.update_analytic(analytic_id=42, expiration_date="2026-12-31", clear_expiration_date=True)
         mock_patch.assert_not_called()
 
@@ -129,7 +132,7 @@ class AnalyticRuleAndAnomalyFieldsTests(unittest.TestCase):
 
     def test_update_analytic_rejects_category_and_clear_together(self):
         with mock.patch.object(mcp_module, "_patch") as mock_patch:
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ToolError):
                 mcp_module.update_analytic(analytic_id=42, category="Lateral Movement", clear_category=True)
         mock_patch.assert_not_called()
 
@@ -211,3 +214,28 @@ class CoverageAssessmentTests(unittest.TestCase):
         with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
             mcp_module.assess_coverage(analytic_id=42)
         mock_post.assert_called_once_with("/coverage/assess/", {"analytic_id": 42})
+
+
+class ApiErrorTests(unittest.TestCase):
+    """API errors are raised as ToolError, so that the MCP SDK sends their message
+    to the client (any other exception is reported as "Error executing tool <name>" only)"""
+
+    def test_api_error_is_a_tool_error_with_the_detail(self):
+        response = httpx.Response(
+            400, json={"connector": ["Unknown connector 'xyz'; valid: microsoftdefender, sentinelone."]},
+            request=httpx.Request("POST", "https://deephunter.example/api/coverage/assess/"),
+        )
+        with mock.patch.object(mcp_module.client, "request", return_value=response):
+            with self.assertRaises(ToolError) as ctx:
+                mcp_module.assess_coverage(connector="xyz", query="x")
+        self.assertIn("Unknown connector 'xyz'", str(ctx.exception))
+        self.assertIn("400", str(ctx.exception))
+
+    def test_unreachable_api_is_a_tool_error(self):
+        with mock.patch.object(mcp_module.client, "request", side_effect=httpx.ConnectError("refused")):
+            with self.assertRaises(ToolError):
+                mcp_module.get_analytic_status(1)
+
+    def test_argument_errors_are_tool_errors(self):
+        with self.assertRaises(ToolError):
+            mcp_module.update_analytic(analytic_id=1)

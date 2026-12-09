@@ -18,7 +18,9 @@ MIT license; no ADEF code is copied here):
     detects and are ignored. Other stages (e.g. ``| group``, ``| summarize``)
     are kept as "post stages" and must be identical for a duplicate.
   - A query is read as a list of conditions (``field operator value(s)``)
-    joined by ``and`` / ``or`` / ``not`` and parentheses.
+    joined by ``and`` / ``or`` / ``not`` and parentheses. In PowerQuery,
+    conditions separated by spaces only are joined by an implicit ``and``
+    (as in the PowerQuery grammar).
   - ``duplicate`` means identical canonical forms (conditions sorted within
     each AND run, order kept across ``or`` / ``not`` / parentheses), never a
     similarity threshold: two queries sharing all conditions but one can
@@ -27,7 +29,10 @@ MIT license; no ADEF code is copied here):
     ANDs of conditions, without post stages, on the same connector. One
     query's conditions must all appear in the other (an ``in`` list on one
     side may also be a subset of the other's list).
-  - Different query languages are ``unassessed``: no score is given.
+  - Different query languages are ``unassessed``: no score is given. A query
+    that cannot be read as a list of conditions is compared as text only:
+    also ``unassessed`` (method ``similarity``), as containment is not
+    assessed, unless the texts are identical (``duplicate``).
   - Values are only lowercased for case-insensitive operators: a case-only
     difference makes two queries different (a recall cost, never a false
     duplicate).
@@ -59,7 +64,8 @@ _KQL_CASE_INSENSITIVE_OPS = frozenset({
 # list with the same operator family selects a subset of the events.
 # A single-value equality belongs to the same family as the matching "in".
 _LIST_FAMILIES = {
-    POWERQUERY: {'=': 'eq', 'in': 'eq', 'in:matchcase': 'eq', 'in:anycase': 'eq_ci'},
+    POWERQUERY: {'=': 'eq', 'in': 'eq', 'in:matchcase': 'eq', 'in:anycase': 'eq_ci',
+                 'contains': 'contains', 'contains:matchcase': 'contains', 'contains:anycase': 'contains_ci'},
     KQL: {'==': 'eq', 'in': 'eq', '=~': 'eq_ci', 'in~': 'eq_ci', 'has': 'has', 'has_any': 'has'},
 }
 
@@ -79,6 +85,15 @@ _OPENING = {'(': ')', '[': ']', '{': '}'}
 # Separators used to split literal values into distinctive terms (value index)
 _VALUE_SPLIT_RE = re.compile(r"""(?:\\|/|\.\*\??|\.\+\??|[\s^$()|\[\]{}*?+,;"'=<>%!#&])+""")
 _MIN_VALUE_LENGTH = 4
+# Regex escapes that are character classes or anchors (\b, \s, \d, ...), not
+# literal characters: removed from regex values, so that "\bpip" gives "pip"
+_REGEX_ESCAPE_RE = re.compile(r'\\(?:[bBsSdDwWAzZGntrfv]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})')
+# Operator words (with their modifiers, e.g. contains:anycase), skipped when
+# looking for the field a value belongs to
+_OPERATOR_WORDS = frozenset({
+    'in', 'contains', 'matches', 'regex', 'like', 'startswith', 'endswith', 'has', 'has_any', 'has_all',
+    'hasprefix', 'hassuffix', 'between', 'has_cs', 'contains_cs', 'startswith_cs', 'endswith_cs', 'in~',
+})
 
 
 class QueryParseError(ValueError):
@@ -202,6 +217,22 @@ def _at_boundary(tokens, i):
     return (kind == 'word' and text.lower() in ('and', 'or')) or (kind == 'op' and text == ')')
 
 
+def _starts_term(tokens, i):
+    """True if position i starts a new condition, a negation or a parenthesized group."""
+    if i >= len(tokens):
+        return False
+    kind, text = tokens[i]
+    if kind in ('word', 'str', 'num'):
+        return True
+    return kind == 'op' and (text == '(' or (text == '!' and i + 1 < len(tokens) and tokens[i + 1] == ('op', '(')))
+
+
+def _ends_condition(tokens, i, language):
+    """True if a condition can end at position i. In PowerQuery, a condition
+    directly followed by another one is joined to it by an implicit 'and'."""
+    return _at_boundary(tokens, i) or (language == POWERQUERY and _starts_term(tokens, i))
+
+
 def _parse_predicate(tokens, i, language):
     """Parse one condition starting at i. Return (Predicate, next index)."""
     kind, text = tokens[i]
@@ -266,7 +297,7 @@ def _parse_predicate(tokens, i, language):
     else:
         raise QueryParseError(f"Unexpected value '{v_text}'")
 
-    if not _at_boundary(tokens, i):
+    if not _ends_condition(tokens, i, language):
         raise QueryParseError(f"Unexpected token '{tokens[i][1]}' after a condition")
     return predicate, i
 
@@ -277,6 +308,12 @@ def _parse_expression(tokens, language):
     while i < len(tokens):
         kind, text = tokens[i]
         low = text.lower()
+        # Two terms side by side (no 'and' / 'or' between them)
+        if items and (isinstance(items[-1], Predicate) or items[-1] == ')') and _starts_term(tokens, i) \
+                and not (kind == 'word' and low in ('and', 'or')):
+            if language != POWERQUERY:
+                raise QueryParseError(f"Missing 'and' / 'or' before '{text}'")
+            items.append('and')
         if kind == 'op' and text in ('(', ')'):
             items.append(text)
             i += 1
@@ -323,13 +360,17 @@ def _canonical(items):
 
 # --- Values (distinctive terms, for the value index) -------------------------
 
-def value_terms(value):
+def value_terms(value, regex=False):
     """Split a literal value into distinctive terms (lowercased, >= 4 chars, not only digits).
 
     Escaped dots are kept (``psexec\\.exe`` -> ``psexec.exe``); path separators,
-    regex wildcards and anchors split the value.
+    regex wildcards and anchors split the value. For a regex value (``regex``),
+    escapes such as ``\\b`` or ``\\s`` are removed first (``\\bpip`` -> ``pip``).
     """
-    text = value.lower().replace('\\\\', '\\').replace('\\.', '.')
+    text = value.replace('\\\\', '\\')
+    if regex:
+        text = _REGEX_ESCAPE_RE.sub(' ', text)
+    text = text.lower().replace('\\.', '.')
     terms = set()
     for term in _VALUE_SPLIT_RE.split(text):
         term = term.strip('._-')
@@ -338,11 +379,41 @@ def value_terms(value):
     return terms
 
 
-def _values_from_tokens(tokens):
+def _is_operator_word(text):
+    low = text.lower().lstrip('!')
+    return low in _OPERATOR_WORDS or low.split(':', 1)[0] in _OPERATOR_WORDS
+
+
+def _value_context(tokens, i):
+    """(field, is_regex) of the string token at i: the field is the nearest word
+    before it, skipping the other values of a list and the operator."""
+    is_regex = False
+    j = i - 1
+    while j >= 0:
+        kind, text = tokens[j]
+        if kind in ('str', 'num') or (kind == 'op' and text in ('(', ',', '=', '==', '!=', '=~', '!~', '!', ':',
+                                                                '<', '>', '<=', '>=', '<>')):
+            j -= 1
+        elif kind == 'word' and _is_operator_word(text):
+            is_regex = is_regex or 'matches' in text.lower() or 'regex' in text.lower()
+            j -= 1
+        elif kind == 'word':
+            return text.lower(), is_regex
+        else:
+            break
+    return None, is_regex
+
+
+def _values_from_tokens(tokens, ignored_fields=frozenset()):
+    """Distinctive terms of the string values of a query, except the values of ``ignored_fields``
+    (lowercased field names, e.g. endpoint.os: their values are common to many analytics)."""
     terms = set()
-    for kind, text in tokens:
+    for i, (kind, text) in enumerate(tokens):
         if kind == 'str':
-            terms |= value_terms(_string_content(text))
+            field_name, is_regex = _value_context(tokens, i)
+            if field_name in ignored_fields:
+                continue
+            terms |= value_terms(_string_content(text), regex=is_regex)
     return frozenset(terms)
 
 
@@ -395,13 +466,17 @@ def _stages(tokens, language):
     return None, filters, post, False
 
 
-def parse_query(query, language):
-    """Parse a query into a ParsedQuery. Never raises: unreadable queries get ok=False."""
+def parse_query(query, language, ignored_value_fields=frozenset()):
+    """Parse a query into a ParsedQuery. Never raises: unreadable queries get ok=False.
+
+    ``ignored_value_fields``: lowercased field names whose values are not
+    distinctive terms (see ParsedQuery.values).
+    """
     tokens = _tokenize(query)
     parsed = ParsedQuery(
         language=language,
         normalized=re.sub(r'\s+', ' ', ' '.join(text for _, text in tokens)).strip().lower(),
-        values=_values_from_tokens(tokens),
+        values=_values_from_tokens(tokens, frozenset(f.lower() for f in ignored_value_fields)),
     )
     if language not in (POWERQUERY, KQL):
         parsed.error = f"Unsupported query language '{language}'"
@@ -481,7 +556,8 @@ def classify(candidate, existing, same_connector):
 
     Returns {type, method, similarity, reasoning}, where type is one of
     duplicate | contained_in | contains | complementary | unassessed, from the
-    candidate's point of view:
+    candidate's point of view (unassessed: different query languages, method
+    None, or a query that could not be parsed, method 'similarity'):
       - contained_in: the existing analytic already matches everything the candidate matches.
       - contains: the candidate matches everything the existing analytic matches (and more).
     """
@@ -494,11 +570,18 @@ def classify(candidate, existing, same_connector):
     if not (candidate.ok and existing.ok):
         if candidate.normalized and candidate.normalized == existing.normalized:
             return _result('duplicate', 'exact', 1.0, 'Identical query text after normalization.')
+        # Text similarity says nothing about containment: unassessed, not complementary
         ratio = SequenceMatcher(None, candidate.normalized, existing.normalized).ratio()
+        if not (candidate.ok or existing.ok):
+            unreadable = 'Neither query could'
+        elif not candidate.ok:
+            unreadable = 'The candidate query could not'
+        else:
+            unreadable = "The existing analytic's query could not"
         return _result(
-            'complementary', 'similarity', ratio,
-            'At least one query could not be read as a list of conditions: compared as text only '
-            '(containment not assessed).',
+            'unassessed', 'similarity', ratio,
+            f"{unreadable} be read as a list of conditions: compared as text only "
+            '(only an identical text is detected as a duplicate; containment is not assessed).',
         )
 
     if candidate.canonical == existing.canonical:

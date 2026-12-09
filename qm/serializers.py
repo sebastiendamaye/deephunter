@@ -289,6 +289,20 @@ class CoverageOptionsSerializer(serializers.Serializer):
     max_related = serializers.IntegerField(required=False, min_value=1, max_value=100)
 
 
+_MITRE_ID_RE = re.compile(r'^T\d{4}(\.\d{3})?$', re.IGNORECASE)
+
+
+class _CoverageConnectorField(serializers.SlugRelatedField):
+    """Connector by name, with an error message listing the valid names (for API / MCP clients)."""
+
+    def to_internal_value(self, data):
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError:
+            valid = ', '.join(sorted(self.get_queryset().values_list('name', flat=True)))
+            raise serializers.ValidationError(f"Unknown connector '{data}'; valid: {valid}.")
+
+
 class CoverageAssessmentInputSerializer(serializers.Serializer):
     """
     Input of POST /api/coverage/assess/ (see qm/coverage.py).
@@ -302,17 +316,26 @@ class CoverageAssessmentInputSerializer(serializers.Serializer):
     candidate_id = serializers.CharField(required=False, allow_blank=True, max_length=200)
     hunt_id = serializers.CharField(required=False, allow_blank=True, max_length=200)
     analytic_id = serializers.IntegerField(required=False, allow_null=True)
-    connector = serializers.SlugRelatedField(
+    connector = _CoverageConnectorField(
         slug_field='name', queryset=Connector.objects.filter(domain='analytics'),
         required=False, allow_null=True,
     )
     query = serializers.CharField(required=False, allow_blank=True)
-    mitre_techniques = serializers.ListField(child=serializers.CharField(max_length=15), required=False)
+    mitre_techniques = serializers.ListField(child=serializers.CharField(), required=False)
     target_os = serializers.ListField(child=serializers.CharField(max_length=50), required=False)
     threats = serializers.ListField(child=serializers.CharField(max_length=100), required=False)
     actors = serializers.ListField(child=serializers.CharField(max_length=100), required=False)
     window = CoverageWindowSerializer(required=False)
     options = CoverageOptionsSerializer(required=False)
+
+    def validate_mitre_techniques(self, value):
+        # Malformed IDs are rejected; well-formed but unknown ones are only warnings in the result
+        invalid = [t for t in value if not _MITRE_ID_RE.match(t.strip())]
+        if invalid:
+            raise serializers.ValidationError(
+                f"Invalid MITRE technique ID(s): {', '.join(repr(t) for t in invalid)}; "
+                "expected T1234 or T1234.001.")
+        return value
 
     def validate(self, attrs):
         analytic_id = attrs.get('analytic_id')

@@ -30,6 +30,7 @@ from typing import Any
 
 import httpx
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 # --- Configuration (from environment) --------------------------------------
 
@@ -65,7 +66,7 @@ def _get(path: str, params: dict | None = None) -> Any:
     Optional query-string parameters are passed via ``params`` so httpx handles
     URL-encoding (e.g. saved-search names containing spaces).
     """
-    return _handle(client.get(path, params=params))
+    return _request("GET", path, params=params)
 
 
 def _drop_none(params: dict) -> dict:
@@ -74,19 +75,31 @@ def _drop_none(params: dict) -> dict:
 
 
 def _post(path: str, payload: dict) -> Any:
-    return _handle(client.post(path, json=payload))
+    return _request("POST", path, json=payload)
 
 
 def _patch(path: str, payload: dict) -> Any:
-    return _handle(client.patch(path, json=payload))
+    return _request("PATCH", path, json=payload)
+
+
+def _request(method: str, path: str, **kwargs) -> Any:
+    try:
+        response = client.request(method, path, **kwargs)
+    except httpx.HTTPError as e:
+        raise ToolError(f"DeepHunter API unreachable ({type(e).__name__}): {e}") from e
+    return _handle(response)
 
 
 def _handle(r: httpx.Response) -> Any:
     """Raise a readable error on failure; otherwise return parsed JSON.
 
     DeepHunter returns DRF-style error bodies (e.g.
-    {"connector": ["Object with name=x does not exist."]}); we pass those
+    {"connector": ["Unknown connector 'x'; valid: ..."]}); we pass those
     through so the model can correct itself (e.g. call a ref/* tool first).
+
+    The error must be a ToolError: the MCP SDK treats any other exception as a
+    crash and only sends "Error executing tool <name>" to the client, without
+    the message.
     """
     if r.is_success:
         return r.json()
@@ -94,7 +107,7 @@ def _handle(r: httpx.Response) -> Any:
         detail = r.json()
     except ValueError:
         detail = r.text
-    raise RuntimeError(f"DeepHunter API {r.status_code}: {detail}")
+    raise ToolError(f"DeepHunter API {r.status_code}: {detail}")
 
 
 # --- Reference data (read-only) --------------------------------------------
@@ -204,9 +217,17 @@ def get_analytic_status(analytic_id: int) -> dict:
     query over the retention window as a background task. Use this tool to check
     that run's progress and, on completion, learn whether, when and how much the
     analytic matched. Returns:
-      - state: 'running' | 'complete' | 'never_run'.
-      - progress: percentage 0-100 while running, 100 when complete, null when
-        never run.
+      - state: 'running' | 'complete' | 'error' | 'partial' | 'never_run'.
+        'error': the analytic has a query error (from the stats run or a daily
+        campaign): its stats stop at the failing day, so total_hits: 0 does NOT
+        mean "no match". 'partial': the stats rebuild stopped before the end of
+        the window without a query error (e.g. max hosts threshold reached).
+      - stopped_reason: null | 'query_error' | 'max_hosts_threshold' |
+        'stopped_early'.
+      - query_error, query_error_message, query_error_date: the analytic's
+        query error, if any (e.g. a timeout message).
+      - progress: percentage 0-100 while running, 100 once the run is over,
+        null when never run.
       - last_run_date: detection date (day covered) of the most recent run, or
         null. This is NOT a match date: a run is recorded for every day the
         analytic runs, even with no hits. A stats rebuild simulates all daily
@@ -220,6 +241,8 @@ def get_analytic_status(analytic_id: int) -> dict:
       - days_with_hits: number of days with at least one hit.
       - distinct_endpoints: number of distinct endpoints (hostnames) matched
         across all runs.
+      - stats_days, stats_first_date: number of days with stats, and the
+        first of them (compare with the retention window to spot gaps).
       - stats_generated_at: when the latest stats were computed (stats
         rebuild or daily campaign).
       - anomaly_flags: anomaly detection of the latest day:
@@ -227,12 +250,14 @@ def get_analytic_status(analytic_id: int) -> dict:
         endpoints: {zscore, threshold, anomaly}}. zscore is null when it could
         not be computed; anomaly is true when zscore exceeds the threshold.
 
-    The stats fields are populated only when state is 'complete' (null while
-    running, as the stats are being rebuilt, or when never run, except
-    last_time_seen which can be set even if the stats were deleted).
+    The stats fields are populated once the run is over ('complete', 'error'
+    or 'partial'; null while running, as the stats are being rebuilt, or when
+    never run, except last_time_seen which can be set even if the stats were
+    deleted).
 
     To wait for a freshly created analytic to finish, poll this tool until
-    `state` is 'complete', then read the stats. For the per-day trend, use
+    `state` is no longer 'running', then read the stats. Only 'complete'
+    stats are a clean baseline. For the per-day trend, use
     get_analytic_stats; for the matched hosts, get_analytic_endpoints.
     Requires the `qm.view_analytic` permission.
     """
@@ -542,16 +567,16 @@ def update_analytic(
     }
     if clear_expiration_date:
         if expiration_date is not None:
-            raise ValueError("Pass either expiration_date or clear_expiration_date, not both.")
+            raise ToolError("Pass either expiration_date or clear_expiration_date, not both.")
         # None values are dropped above, so clearing is sent explicitly as null
         payload["expiration_date"] = None
     if clear_category:
         if category is not None:
-            raise ValueError("Pass either category or clear_category, not both.")
+            raise ToolError("Pass either category or clear_category, not both.")
         # FR #373 - same as clear_expiration_date: None values are dropped above
         payload["category"] = None
     if not payload:
-        raise ValueError("Nothing to update: pass at least one field to change.")
+        raise ToolError("Nothing to update: pass at least one field to change.")
     if tags:
         _ensure_tags_exist(tags)
     return _patch(f"/analytics/{analytic_id}/", payload)
@@ -581,8 +606,10 @@ def assess_coverage(
 
     No query is run: DeepHunter only compares the candidate with the existing
     analytics' metadata (MITRE, threats, actors, target OS), their query text,
-    and uses their stored statistics to tell whether they actually work. The
-    call is synchronous and changes nothing.
+    and uses their stored statistics to tell whether they actually work. These
+    statistics come from the daily campaigns (and stats rebuilds), not from
+    live data: the default window ends yesterday (the last detection date).
+    The call is synchronous and changes nothing.
 
     Candidate (give either these, or analytic_id):
       - connector, query: required. The query in the connector's language
@@ -591,7 +618,10 @@ def assess_coverage(
         technique tiers and most related analytics come from them.
       - target_os, threats, actors: optional names (e.g. ["Linux"], ["Impacket"]).
     Or:
-      - analytic_id: assess an existing analytic against the other ones.
+      - analytic_id: assess an existing analytic against the other ones. The
+        result then has assessed_analytic (its own standing, coverage grade,
+        health and not_standing_reasons, e.g. query_error), and technique tiers
+        are computed without it.
     Optional:
       - candidate_id, hunt_id: your references, echoed in the result.
       - window_start, window_end (YYYY-MM-DD): period for the health statistics
@@ -600,28 +630,50 @@ def assess_coverage(
         that are not actual coverage (run_daily unset, expired, query error).
       - max_related (default 20, max 100): number of related analytics returned.
 
+    Standing analytics (run daily, not expired, no query error) are graded
+    strong (PUB, not Triage / Threat Hunting, not noisy) or weak (DRAFT,
+    REVIEW, PENDING, weak category, or noisy: max hosts threshold reached
+    repeatedly or many endpoints per day).
+
     Returns:
       - technique_coverage: per technique, tier BLIND (no standing analytic),
-        FRAGILE (one, or only Low confidence ones) or SOLID, with the standing
-        analytic ids.
+        FRAGILE (standing analytics, but fewer than 2 strong ones or only Low
+        confidence strong ones) or SOLID, with the standing analytic ids, the
+        strong / weak counts, weak_analytics, noisy_analytics, never_matched,
+        by_status and by_category.
       - related_analytics: analytics on the same technique (or its parent /
         sub-techniques), threats, actors, or sharing distinctive query values
-        (matched_on). Each has standing, health (last_time_seen, window_hits,
-        days_with_hits, query_error, ...) and logic {type, method, similarity,
-        reasoning}, where type is, from the candidate's point of view:
-        duplicate, contained_in (the existing analytic already matches
-        everything the candidate matches), contains (the candidate is broader),
-        complementary, or unassessed (different query language).
-      - summary: suggested_a (PASS | PARTIAL | FAIL), suggested_action
-        (create | drop | merge_into:<id> | update:<id>) and a rationale.
+        (matched_on; values common to many analytics, such as OS names or
+        event types, are ignored). Each has standing, not_standing_reasons,
+        coverage (strong | weak | none) with weak_reasons, health
+        (last_time_seen, window_hits, days_with_hits, query_error, ...) and
+        logic {type, method, similarity, reasoning}, where type is, from the
+        candidate's point of view: duplicate, contained_in (the existing
+        analytic already matches everything the candidate matches), contains
+        (the candidate is broader), complementary, or unassessed (containment
+        not assessed: different query language, method null, or a query that
+        could not be read as conditions and was compared as text only, method
+        'similarity').
+      - related_total, related_truncated: total number of related analytics,
+        and whether max_related cut the list (ask for more if true).
+      - summary: duplicates, contained_in, contains, unassessed (ids),
+        suggested_a (PASS | PARTIAL | FAIL), suggested_action (create | keep |
+        fix:<id> | drop | merge_into:<id> | update:<id>; keep and fix:<id>
+        are for an analytic_id: fix:<id> when it has a query error) and a
+        rationale.
       - warnings.
+
+    Errors name the invalid argument (e.g. an unknown connector lists the
+    valid ones; a malformed MITRE ID is rejected). Well-formed but unknown
+    MITRE IDs are only reported in warnings.
 
     How much to trust it: FAIL is only given on exact or structural evidence
     (identical logic, or all conditions of a standing analytic in the
     candidate), so it is reliable. PASS is weaker: a duplicate worded
-    differently, or written in another query language, can be missed. Check
-    the related analytics listed as unassessed or "related through query
-    values only" in the rationale before relying on a PASS.
+    differently, written in another query language, or in a query that could
+    not be read as conditions, can be missed. Check summary.unassessed and the
+    analytics listed as "related through query values only" in the rationale
+    before relying on a PASS.
 
     Requires the `qm.view_analytic` permission.
     """

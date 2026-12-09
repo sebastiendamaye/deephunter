@@ -255,9 +255,13 @@ COVERAGE_ASSESSMENT
 - **Description**: Optional. Settings of the coverage assessment (``POST /api/coverage/assess/`` and the ``assess_coverage`` MCP tool). Missing keys use the default values shown below.
 
   - ``QUERY_LANGUAGES``: query language of each connector (``powerquery`` or ``kql``), merged with the defaults. Queries of other connectors are compared as text only.
-  - ``SOLID_MIN_STANDING`` / ``SOLID_MIN_CONFIDENCE``: a technique is ``SOLID`` with at least this many standing analytics, one of them at least this confidence (1 = Low, 2 = Medium, 3 = High, 4 = Critical).
+  - ``SOLID_MIN_STANDING`` / ``SOLID_MIN_CONFIDENCE``: a technique is ``SOLID`` with at least this many strong standing analytics, one of them at least this confidence (1 = Low, 2 = Medium, 3 = High, 4 = Critical).
+  - ``WEAK_STATUSES`` / ``WEAK_CATEGORIES``: a standing analytic with one of these statuses or categories (category names compared case-insensitively) is weak coverage: it never makes a technique ``SOLID``.
+  - ``NOISY_MAXHOSTS_COUNT`` / ``NOISY_AVG_DAILY_ENDPOINTS``: a standing analytic is also weak (noisy) if the max hosts threshold was reached at least this many times, or if it matched at least this many endpoints per day on average over the window.
   - ``SIMILARITY_PARTIAL``: similarity from which a complementary analytic on a ``SOLID`` technique makes the suggested A gate ``PARTIAL``.
   - ``VALUE_MAX_SHARE`` / ``VALUE_MIN_DF``: a query value is distinctive (used to find related analytics) if it is found in at most this share of the analytics, or in at most ``VALUE_MIN_DF`` analytics.
+  - ``VALUE_MIN_SHARED`` / ``VALUE_RARE_DF``: an analytic is related through query values only if it shares at least ``VALUE_MIN_SHARED`` distinctive values with the candidate, or one value found in at most ``VALUE_RARE_DF`` analytics.
+  - ``VALUE_IGNORED_FIELDS``: fields whose values are never distinctive (common to many analytics: OS, event type, data source...). Replaces the default list.
   - ``MAX_RELATED`` / ``MAX_RELATED_LIMIT``: default and maximum number of related analytics returned.
 
 - **Example**:
@@ -272,9 +276,20 @@ COVERAGE_ASSESSMENT
 		},
 		'SOLID_MIN_STANDING': 2,
 		'SOLID_MIN_CONFIDENCE': 2,
+		'WEAK_STATUSES': ['DRAFT', 'REVIEW', 'PENDING'],
+		'WEAK_CATEGORIES': ['Triage', 'Threat Hunting', 'Manual Threat Hunting'],
+		'NOISY_MAXHOSTS_COUNT': 3,
+		'NOISY_AVG_DAILY_ENDPOINTS': 100,
 		'SIMILARITY_PARTIAL': 0.6,
 		'VALUE_MAX_SHARE': 0.05,
 		'VALUE_MIN_DF': 2,
+		'VALUE_MIN_SHARED': 2,
+		'VALUE_RARE_DF': 3,
+		'VALUE_IGNORED_FIELDS': [
+			'endpoint.os', 'endpoint.type', 'event.type', 'event.category', 'datasource.name',
+			'datasource.vendor', 'datasource.category', 'os.name', 'site.name',
+			'ActionType', 'OSPlatform', 'DeviceCategory',
+		],
 		'MAX_RELATED': 20,
 		'MAX_RELATED_LIMIT': 100,
 	}

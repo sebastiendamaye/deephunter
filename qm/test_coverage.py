@@ -6,7 +6,7 @@ from django.test import override_settings
 from rest_framework.test import APIClient
 
 from qm.coverage import assess_coverage
-from qm.models import Analytic, MitreTechnique
+from qm.models import Analytic, AnalyticMeta, Category, MitreTechnique
 from qm.tests import AnalyticSignalsTestCase
 
 BASE = "endpoint.os = 'linux' and event.type = 'Process Creation' and tgt.process.name = 'secretsdump.py'"
@@ -118,6 +118,84 @@ class CoverageAssessmentTests(AnalyticSignalsTestCase):
         self.assertEqual(result['analytic_id'], existing.id)
         self.assertEqual([r['id'] for r in result['related_analytics']], [twin.id])
 
+    def _meta(self, analytic, **fields):
+        AnalyticMeta.objects.update_or_create(analytic=analytic, defaults=fields)
+        return Analytic.objects.get(pk=analytic.pk)
+
+    def test_weak_standing_analytics_never_make_a_technique_solid(self):
+        # Standing, but DRAFT / REVIEW, Triage, or noisy: weak coverage
+        self._analytic('draft', "tgt.process.name = 'a'", ['T1003.006'], status='DRAFT', confidence=4)
+        self._analytic('review', "tgt.process.name = 'b'", ['T1003.006'], status='REVIEW', confidence=4)
+        triage = Category.objects.create(name='Triage', short_name='TRG')
+        self._analytic('triage', "tgt.process.name = 'c'", ['T1003.006'], confidence=4, category=triage)
+        noisy = self._analytic('noisy', "tgt.process.name = 'd'", ['T1003.006'], confidence=4)
+        self._meta(noisy, maxhosts_count=117)
+        tc = self._assess(BASE)['technique_coverage'][0]
+        self.assertEqual(tc['tier'], 'FRAGILE')
+        self.assertEqual((tc['standing_analytics'], tc['strong_standing'], tc['weak_standing']), (4, 0, 4))
+        self.assertEqual(tc['noisy_analytics'], [noisy.id])
+        self.assertEqual(tc['by_status'], {'DRAFT': 1, 'PUB': 2, 'REVIEW': 1})
+        self.assertEqual(tc['never_matched'], 4)
+
+    def test_related_coverage_grade(self):
+        draft = self._analytic('draft', "tgt.process.name = 'a'", ['T1003.006'], status='DRAFT')
+        related = self._related(self._assess(BASE), draft)
+        self.assertEqual(related['coverage'], 'weak')
+        self.assertEqual(related['weak_reasons'], ['status:DRAFT'])
+
+    def test_implicit_and_containment(self):
+        existing = self._analytic('existing', "endpoint.os = 'linux' tgt.process.name = 'secretsdump.py'",
+                                  ['T1003.006'])
+        result = self._assess("endpoint.os = 'linux' tgt.process.name = 'secretsdump.py' src.process.user = 'root'")
+        self.assertEqual(self._related(result, existing)['logic']['type'], 'contained_in')
+        self.assertEqual(result['summary']['suggested_a'], 'FAIL')
+
+    def test_text_only_comparison_is_unassessed(self):
+        existing = self._analytic('existing', "tgt.process.name = 'secretsdump.py' + x", ['T1003.006'])
+        result = self._assess(BASE)
+        self.assertEqual(self._related(result, existing)['logic']['type'], 'unassessed')
+        self.assertEqual(result['summary']['unassessed'], [existing.id])
+        self.assertIn('compared as text only', result['summary']['rationale'])
+
+    def test_one_shared_common_value_does_not_relate(self):
+        config = {'QUERY_LANGUAGES': {'testconnector': 'powerquery'}, 'VALUE_MIN_DF': 3, 'VALUE_RARE_DF': 1}
+        one = self._analytic('one', "endpoint.os = 'linux' and tgt.process.cmdline contains 'certutil'")
+        self._analytic('other', "tgt.process.cmdline contains 'certutil'")
+        two = self._analytic('two', "tgt.process.cmdline contains:anycase ('certutil', 'urlcache')")
+        with self.settings(COVERAGE_ASSESSMENT=config):
+            result = self._assess("endpoint.os = 'linux' and tgt.process.cmdline contains:anycase "
+                                  "('certutil', 'urlcache', 'split')", techniques=['T1558.003'])
+        related_ids = [r['id'] for r in result['related_analytics']]
+        # 'linux' is an ignored field value; 'certutil' alone is not rare enough; two shared values are
+        self.assertNotIn(one.id, related_ids)
+        self.assertEqual(related_ids, [two.id])
+        self.assertEqual(self._related(result, two)['matched_on'], ['query_value:urlcache', 'query_value:certutil'])
+
+    def test_related_truncated(self):
+        for n in range(3):
+            self._analytic(f'a{n}', f"tgt.process.name = '{n}'", ['T1003.006'])
+        result = self._assess(BASE, options={'max_related': 2})
+        self.assertEqual(result['related_total'], 3)
+        self.assertTrue(result['related_truncated'])
+
+    def test_assessed_analytic_keep(self):
+        existing = self._analytic('existing', BASE, ['T1003.006'])
+        result = assess_coverage({'analytic': existing})
+        self.assertEqual(result['summary']['suggested_action'], 'keep')
+        self.assertTrue(result['assessed_analytic']['standing'])
+        self.assertIn('without the assessed analytic', result['summary']['rationale'])
+
+    def test_assessed_analytic_with_query_error(self):
+        existing = self._meta(self._analytic('existing', BASE, ['T1003.006']),
+                              query_error=True, query_error_message='Query timed out')
+        result = assess_coverage({'analytic': existing})
+        self.assertEqual(result['summary']['suggested_action'], f'fix:{existing.id}')
+        self.assertFalse(result['assessed_analytic']['standing'])
+        self.assertEqual(result['assessed_analytic']['not_standing_reasons'], ['query_error'])
+        self.assertTrue(result['assessed_analytic']['health']['query_error'])
+        self.assertTrue(any('query error' in w and 'Query timed out' in w for w in result['warnings']))
+        self.assertIn('not standing itself: query_error', result['summary']['rationale'])
+
     def test_archived_analytics_are_ignored(self):
         self._analytic('archived', BASE, ['T1003.006'], status='ARCH')
         result = self._assess(BASE)
@@ -156,3 +234,17 @@ class CoverageAssessmentApiTests(AnalyticSignalsTestCase):
         self.assertEqual(self._post({'connector': 'testconnector'}).status_code, 400)
         self.assertEqual(self._post({'analytic_id': 1, 'query': BASE}).status_code, 400)
         self.assertEqual(self._post({'analytic_id': 999999}).status_code, 400)
+
+    def test_unknown_connector_lists_valid_ones(self):
+        self.user.user_permissions.add(Permission.objects.get(codename='view_analytic'))
+        response = self._post({'connector': 'xyz', 'query': BASE})
+        self.assertEqual(response.status_code, 400)
+        message = str(response.json()['connector'])
+        self.assertIn("Unknown connector 'xyz'", message)
+        self.assertIn('testconnector', message)
+
+    def test_malformed_mitre_id_is_rejected(self):
+        self.user.user_permissions.add(Permission.objects.get(codename='view_analytic'))
+        response = self._post({'connector': 'testconnector', 'query': BASE, 'mitre_techniques': ['T1003.6']})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('T1003.6', str(response.json()['mitre_techniques']))

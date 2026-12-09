@@ -17,11 +17,13 @@ must hold 'qm.view_analytic' to read, 'qm.add_analytic' to create and
 'qm.change_analytic' to update (see StrictDjangoModelPermissions below).
 Changing an analytic's status additionally requires 'qm.change_analytic_status'.
 """
-from datetime import date
+from datetime import date, timedelta
 
+from django.conf import settings
 from django.db.models import Count, Max, Min, OuterRef, Q, Subquery, Sum
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.exceptions import ValidationError
@@ -242,9 +244,21 @@ class AnalyticRunStatusView(APIView):
     the analytic is (its distinct-endpoint count).
 
     Response fields:
-      - ``state``: one of ``running`` | ``complete`` | ``never_run``.
-      - ``progress``: percentage 0-100 while ``running``; 100 when ``complete``;
-        null when ``never_run``.
+      - ``state``: one of ``running`` | ``complete`` | ``error`` | ``partial`` |
+        ``never_run``. ``error``: the analytic has a query error (set by the
+        stats run or by a daily campaign): its stats stop at the failing day
+        and are incomplete. ``partial``: the last stats rebuild stopped before
+        the end of the window without a query error (e.g. the max hosts
+        threshold was reached). ``complete``, ``error`` and ``partial`` all
+        mean the run is over (stop polling).
+      - ``progress``: percentage 0-100 while ``running``; 100 when the run is
+        over; null when ``never_run``.
+      - ``stopped_reason``: null, ``query_error``, ``max_hosts_threshold`` or
+        ``stopped_early`` (``error`` / ``partial`` states).
+      - ``query_error``, ``query_error_message``, ``query_error_date``: the
+        query error of the analytic (as in the "query error" report of the UI).
+      - ``stats_days``: number of days with stats (snapshots) stored;
+        ``stats_first_date``: first of them.
       - ``last_run_date``: detection date (day covered) of the most recent
         snapshot, or null. This is NOT a match date: a snapshot is recorded for
         every day the analytic runs, even with no hits.
@@ -261,8 +275,9 @@ class AnalyticRunStatusView(APIView):
       - FR #374 - ``anomaly_flags``: z-score and anomaly flag of the latest
         snapshot, for the hit count and the endpoint count.
 
-    Stats fields are populated only when ``complete`` (null while ``running``,
-    as the stats are being rebuilt, or when ``never_run``).
+    Stats fields are populated once the run is over (``complete``, ``error``
+    or ``partial``; null while ``running``, as the stats are being rebuilt, or
+    when ``never_run``).
 
     Read access requires the ``qm.view_analytic`` permission, like the other
     read endpoints.
@@ -280,7 +295,13 @@ class AnalyticRunStatusView(APIView):
             'name': analytic.name,
             'state': None,
             'progress': None,
+            'stopped_reason': None,
+            'query_error': False,
+            'query_error_message': '',
+            'query_error_date': None,
             'last_run_date': None,
+            'stats_days': None,
+            'stats_first_date': None,
             'distinct_endpoints': None,
             'last_time_seen': None,
             'first_time_seen': None,
@@ -298,7 +319,13 @@ class AnalyticRunStatusView(APIView):
             return Response(response)
 
         # last_time_seen is kept in AnalyticMeta (same field as the UI)
-        response['last_time_seen'] = analytic.analyticmeta.last_time_seen
+        meta = analytic.analyticmeta
+        response.update(
+            last_time_seen=meta.last_time_seen,
+            query_error=meta.query_error,
+            query_error_message=meta.query_error_message,
+            query_error_date=meta.query_error_date,
+        )
 
         # No task row: the run is not in progress. If there is no snapshot at
         # all, the analytic has never been run.
@@ -323,8 +350,31 @@ class AnalyticRunStatusView(APIView):
             days_with_hits=Count('date', distinct=True),
         )
         campaign = last_snapshot.campaign
+        # A run can end before the last day of the window: on a query error
+        # (the connector returns an error), or when the max hosts threshold is
+        # reached. regenerate_stats then closes its campaign early, so its last
+        # snapshot is older than the day before the campaign started.
+        state, stopped_reason = 'complete', None
+        # Snapshot dates are local dates: compare with the local start date
+        started = campaign.date_start
+        if timezone.is_aware(started):
+            started = timezone.localtime(started)
+        rebuild_stopped_early = (
+            campaign.name.startswith('regenerate_stats_')
+            and last_snapshot.date < started.date() - timedelta(days=1)
+        )
+        if meta.query_error:
+            state, stopped_reason = 'error', 'query_error'
+        elif rebuild_stopped_early:
+            state = 'partial'
+            threshold = getattr(settings, 'ON_MAXHOSTS_REACHED', {}).get('THRESHOLD')
+            stopped_reason = ('max_hosts_threshold' if threshold and meta.maxhosts_count >= threshold
+                              else 'stopped_early')
         response.update(
-            state='complete',
+            state=state,
+            stopped_reason=stopped_reason,
+            stats_days=snapshots.count(),
+            stats_first_date=snapshots.aggregate(first=Min('date'))['first'],
             progress=100.0,
             last_run_date=last_snapshot.date,
             distinct_endpoints=distinct_endpoints,

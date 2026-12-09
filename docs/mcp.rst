@@ -151,8 +151,11 @@ Read-only (require ``qm.view_analytic``):
   author of the latest change; ``modified_by`` is ``null`` for automated
   changes), to spot recent changes before updating an analytic.
 - ``get_analytic_status`` -- report whether an analytic's stats run has
-  completed (``state`` is ``running`` / ``complete`` / ``never_run``, with a
-  ``progress`` percentage) and, once complete, its match statistics:
+  completed (``state`` is ``running`` / ``complete`` / ``error`` /
+  ``partial`` / ``never_run``, with a ``progress`` percentage; ``error`` means
+  a query error, with ``query_error_message``, and ``partial`` a stats rebuild
+  that stopped before the end of the window) and, once over, its match
+  statistics (only a clean baseline when ``complete``):
   ``last_time_seen`` (same value as the *last time seen* field of the UI),
   ``first_time_seen``, ``total_hits``, ``days_with_hits``,
   ``distinct_endpoints``, ``stats_generated_at`` and ``anomaly_flags``. Poll it
@@ -179,9 +182,11 @@ Read-only (require ``qm.view_analytic``):
   ``contains``, ``complementary``, ``unassessed``) and health, and a summary
   with ``suggested_a`` (``PASS`` / ``PARTIAL`` / ``FAIL``) and
   ``suggested_action``. **No query is run**: only metadata, query text and
-  stored statistics are used, and nothing is changed. ``FAIL`` is reliable
-  (exact or structural evidence); ``PASS`` can miss a duplicate worded
-  differently or in another query language. See
+  stored statistics (from the daily campaigns, not live data) are used, and
+  nothing is changed. ``FAIL`` is reliable (exact or structural evidence);
+  ``PASS`` can miss a duplicate worded differently, in another query
+  language, or in a query compared as text only (listed in
+  ``summary.unassessed``). See
   `Assess the coverage of a candidate <api.html#assess-the-coverage-of-a-candidate>`_.
 - ``list_saved_searches`` (requires ``qm.view_savedsearch``) -- list hunting
   packages (saved searches), to discover the exact name to pass to

@@ -604,9 +604,21 @@ stats fields are ``null``, except ``last_time_seen``, which may still be set
 Fields:
 
 * ``state`` — ``running`` (a run is in progress), ``complete`` (a previous run
-  finished and results are available), or ``never_run`` (no snapshot exists).
+  finished and results are available), ``error`` (the analytic has a query
+  error, set by the stats run or by a daily campaign: the stats stop at the
+  failing day, so ``total_hits: 0`` does **not** mean "no match"), ``partial``
+  (the last stats rebuild stopped before the end of the window without a query
+  error, e.g. when the max hosts threshold was reached), or ``never_run`` (no
+  snapshot exists).
+* ``stopped_reason`` — ``null``, ``query_error``, ``max_hosts_threshold`` or
+  ``stopped_early`` (``error`` and ``partial`` states).
+* ``query_error``, ``query_error_message``, ``query_error_date`` — the query
+  error of the analytic, as in the *query error* report of the web UI (e.g. a
+  timeout message).
 * ``progress`` — completion percentage ``0``–``100`` while ``running``,
-  ``100`` when ``complete``, ``null`` when ``never_run``.
+  ``100`` once the run is over, ``null`` when ``never_run``.
+* ``stats_days``, ``stats_first_date`` — number of days with stats (snapshots),
+  and the first of them: compare with the retention window to spot gaps.
 * ``last_run_date`` — detection date (day covered) of the most recent
   snapshot, or ``null``. This is **not** a match date: a snapshot is recorded
   for every day the analytic runs, even without hits, and a stats rebuild
@@ -626,11 +638,13 @@ Fields:
   count and the endpoint count: z-score (``null`` when it cannot be computed),
   the analytic's threshold, and whether the z-score exceeds it.
 
-The stats fields are populated **only** when ``complete``: while ``running``,
-the stats are being rebuilt and would be partial.
+The stats fields are populated once the run is over (``complete``, ``error``
+or ``partial``): while ``running``, the stats are being rebuilt and would be
+partial.
 
 Typical usage from a client that just created an analytic: poll this endpoint
-(e.g. every few seconds) until ``state`` is ``complete``, then read the stats.
+(e.g. every few seconds) until ``state`` is no longer ``running``, then read
+the stats. Only ``complete`` stats are a clean baseline.
 Requires ``qm.view_analytic``.
 
 When a regeneration is triggered, all existing stats of the analytic are
@@ -769,7 +783,8 @@ Input fields:
    * - ``analytic_id``
      - no [1]_
      - Assess an existing (non-archived) analytic against the others. It is
-       excluded from the comparison.
+       excluded from the comparison (and from the technique tiers); its own
+       standing and health are returned in ``assessed_analytic``.
    * - ``candidate_id``, ``hunt_id``
      - no
      - Caller references, echoed in the result
@@ -784,8 +799,11 @@ Input fields:
        max 100): number of related analytics returned.
 
 .. [1] Give either ``connector`` + ``query`` (plus the optional metadata), or
-   ``analytic_id``, not both. Unknown MITRE techniques, threats or actors are not
-   rejected: they are reported in ``warnings``.
+   ``analytic_id``, not both. Well-formed but unknown MITRE techniques, threats
+   or actors are not rejected: they are reported in ``warnings``. Malformed
+   MITRE IDs (not ``T1234`` or ``T1234.001``) and unknown connectors are
+   rejected with a ``400`` error naming the invalid value (and, for a
+   connector, the valid ones).
 
 Response (abridged)::
 
@@ -793,17 +811,24 @@ Response (abridged)::
         "candidate_id": "linux-ad-attack-tooling-behavioral",
         "hunt_id": "H-0001",
         "analytic_id": null,
+        "assessed_analytic": null,
         "assessed_at": "2026-12-09T10:00:00Z",
         "connector": "sentinelone",
         "query_language": "powerquery",
         "window": {"start": "2026-09-10", "end": "2026-12-08"},
         "technique_coverage": [
             {"technique": "T1003.006", "tier": "FRAGILE", "standing_analytics": 1,
-             "analytics": [459], "connectors": ["sentinelone"], "target_os": ["Windows"]},
+             "strong_standing": 1, "weak_standing": 0, "analytics": [459],
+             "weak_analytics": [], "noisy_analytics": [], "never_matched": 0,
+             "by_status": {"PUB": 1}, "by_category": {"Detect": 1},
+             "connectors": ["sentinelone"], "target_os": ["Windows"]},
             {"technique": "T1558.003", "tier": "BLIND", "standing_analytics": 0,
-             "analytics": [], "connectors": [], "target_os": []}
+             "strong_standing": 0, "weak_standing": 0, "analytics": [],
+             "weak_analytics": [], "noisy_analytics": [], "never_matched": 0,
+             "by_status": {}, "by_category": {}, "connectors": [], "target_os": []}
         ],
         "related_total": 1,
+        "related_truncated": false,
         "related_analytics": [
             {
                 "id": 459, "name": "impacket_secretsdump_module_load", "status": "PUB",
@@ -813,15 +838,16 @@ Response (abridged)::
                 "same_connector": true, "os_overlap": false,
                 "logic": {"type": "complementary", "method": "predicate", "similarity": 0.12,
                           "reasoning": "Distinct detection logic: 1 of 8 conditions shared."},
+                "weak_reasons": [], "coverage": "strong", "not_standing_reasons": [],
                 "health": {"last_time_seen": "2026-12-02", "window_hits": 3, "days_with_hits": 2,
                            "distinct_endpoints": 2, "avg_daily_endpoints": 0.1,
                            "stats_days_in_window": 90, "query_error": false, "maxhosts_count": 0}
             }
         ],
         "summary": {
-            "duplicates": [], "contained_in": [], "contains": [],
+            "duplicates": [], "contained_in": [], "contains": [], "unassessed": [],
             "suggested_a": "PASS", "suggested_action": "create",
-            "rationale": "T1003.006 FRAGILE (1 standing analytic(s)); T1558.003 BLIND; no duplicate or containment found among existing analytics; based on metadata and query comparison only (no query was run)."
+            "rationale": "T1003.006 FRAGILE (1 standing analytic(s), 1 strong); T1558.003 BLIND (no standing analytic); no duplicate or containment found among existing analytics; based on metadata and query comparison only (no query was run)."
         },
         "warnings": []
     }
@@ -831,12 +857,35 @@ Technique coverage
 
 For each candidate technique, the *standing* analytics mapped to that exact
 technique are counted. An analytic is **standing** when it is actual coverage:
-not archived, ``run_daily`` set, not expired, and without a query error.
+not archived, ``run_daily`` set, not expired, and without a query error (else
+``not_standing_reasons`` lists ``query_error``, ``run_daily_unset``,
+``expired``).
+
+Standing analytics are graded (``coverage``, with ``weak_reasons``):
+
+* ``strong``: published (``PUB``), not in a weak category, and not noisy.
+* ``weak``: ``DRAFT``, ``REVIEW`` or ``PENDING``; category ``Triage``,
+  ``Threat Hunting`` or ``Manual Threat Hunting``; or noisy: max hosts
+  threshold reached 3 times or more (``maxhosts_count``), or 100 endpoints or
+  more matched per day on average over the window.
+
+Tiers:
 
 * ``BLIND``: no standing analytic.
-* ``FRAGILE``: one standing analytic, or only ``Low`` confidence ones.
-* ``SOLID``: at least two standing analytics, at least one of ``Medium``
-  confidence or higher.
+* ``FRAGILE``: standing analytics, but fewer than two strong ones, or only
+  ``Low`` confidence strong ones.
+* ``SOLID``: at least two strong standing analytics, at least one of
+  ``Medium`` confidence or higher.
+
+Each entry also gives ``strong_standing`` / ``weak_standing``,
+``weak_analytics``, ``noisy_analytics``, ``never_matched`` (standing analytics
+without a *last time seen*), ``by_status`` and ``by_category``.
+
+With ``analytic_id``, the tiers are computed without the assessed analytic, and
+``assessed_analytic`` gives its own ``standing``, ``not_standing_reasons``,
+``coverage`` and ``health``. A query error of the assessed analytic is reported
+in ``warnings``, and the rationale tells, for each of its techniques, whether
+it is standing coverage itself.
 
 Related analytics
 ~~~~~~~~~~~~~~~~~
@@ -847,15 +896,21 @@ Non-archived analytics are related to the candidate when they share
 * ``mitre:<id>``: the same technique, its parent or its sub-techniques (not
   sibling sub-techniques).
 * ``threat:<name>`` / ``actor:<name>``.
-* ``query_value:<value>``: a distinctive literal of the candidate's query (e.g.
-  a process name or a domain), i.e. a value found in few analytics. This finds
+* ``query_value:<value>``: distinctive literals of the candidate's query (e.g.
+  a process name or a domain), i.e. values found in few analytics. At least two
+  shared values are needed, or one value found in at most 3 analytics. Values
+  of common fields (OS, event type, data source, ...) are ignored, and regex
+  escapes (``\b``, ``\s``, ...) are removed from regex values. This finds
   analytics with a missing or wrong MITRE mapping, including in another query
   language.
 * ``query_logic``: their logic is a duplicate of the candidate, or contains or
   is contained in it, whatever their metadata.
 
-They are ordered by logic type (``duplicate`` first), then standing first.
-``related_total`` is the number before ``max_related`` is applied. ``health``
+They are ordered by logic type (``duplicate`` first), then analytics related
+through MITRE, threats or actors before those related through query values
+only, then standing first. ``related_total`` is the number before
+``max_related`` is applied, and ``related_truncated`` tells whether the list was
+cut (ask for more with ``max_related``). ``health``
 comes from the stored statistics over ``window``; ``stats_days_in_window`` tells
 how many days have statistics, so that an analytic without statistics is not
 mistaken for one that never matches.
@@ -868,19 +923,24 @@ The query text is compared, never run, for SentinelOne PowerQuery and KQL
 normalized text, with the same connector only. Only the filter part counts:
 display stages (``| columns``, ``| project``, ``| sort``, ...) are ignored. The
 query is read as conditions (``field operator value``) joined by
-``and``/``or``/``not``; values are only lowercased for case-insensitive
-operators.
+``and``/``or``/``not`` (``!(...)`` in PowerQuery); in PowerQuery, conditions
+separated by spaces only are joined by an implicit ``and``. Values are only
+lowercased for case-insensitive operators (e.g. ``contains:anycase``,
+``in:anycase``).
 
 ``logic.type``, from the candidate's point of view:
 
 * ``duplicate``: same conditions, in any order or form (``method``: ``exact``
   or ``predicate``). Never decided from a similarity score.
 * ``contained_in``: the existing analytic has a subset of the candidate's
-  conditions (or a broader ``in`` list): it already matches everything the
-  candidate matches.
+  conditions (or a broader ``in`` / ``contains`` list): it already matches
+  everything the candidate matches.
 * ``contains``: the reverse; the candidate is broader.
 * ``complementary``: anything else, with a ``similarity`` (share of conditions).
-* ``unassessed``: different query languages: no score.
+* ``unassessed``: containment not assessed. Either different query languages
+  (``method``: ``null``, no score), or one of the queries could not be read as
+  conditions and was compared as text only (``method``: ``similarity``, with a
+  text similarity). Identical texts are still a ``duplicate``.
 
 Containment is only claimed for queries that are pure ANDs of conditions, on the
 same connector, without processing stages (``| group``, ``| summarize``,
@@ -917,11 +977,18 @@ Suggested A gate
      - ``PASS``
      - ``create``
 
+With ``analytic_id``, ``create`` is replaced by ``keep``, or by ``fix:<id>``
+when the assessed analytic has a query error. ``drop`` then means retiring the
+assessed analytic.
+
 ``FAIL`` is only given on exact or structural evidence, so it is reliable.
 ``PASS`` is weaker: an analytic detecting the same behavior with other fields or
-values, or in another query language, can be missed. The rationale lists the
-``unassessed`` analytics and those related through query values only, which
-should be checked before relying on a ``PASS``. Thresholds and the connector
+values, in another query language, or in a query that could not be read as
+conditions, can be missed. ``summary.unassessed`` and the rationale list the
+``unassessed`` analytics (other query language, or compared as text only) and
+those related through query values only, which should be checked before relying
+on a ``PASS``. Health comes from the stored statistics of the daily campaigns
+(and stats rebuilds), not from live data: the default window ends yesterday. Thresholds and the connector
 query languages can be changed with the ``COVERAGE_ASSESSMENT`` setting.
 
 Create an analytic (minimal)

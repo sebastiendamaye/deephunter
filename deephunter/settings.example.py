@@ -67,6 +67,43 @@ ON_ANALYTIC_EXPIRATION = {
 # Automatically regenerate stats when analytic query field is changed
 AUTO_STATS_REGENERATION = True
 
+# Coverage assessment (POST /api/coverage/assess/ and the assess_coverage MCP tool).
+# Optional: missing keys use these default values. See docs/settings.rst.
+COVERAGE_ASSESSMENT = {
+    # Query language of each connector ('powerquery' or 'kql'), merged with the defaults
+    'QUERY_LANGUAGES': {
+        'sentinelone': 'powerquery',
+        'microsoftdefender': 'kql',
+        'microsoftsentinel': 'kql',
+    },
+    # SOLID: at least this many strong standing analytics, one of them at least this confidence
+    'SOLID_MIN_STANDING': 2,
+    'SOLID_MIN_CONFIDENCE': 2,
+    # Standing analytics with these statuses / categories are weak coverage (never SOLID)
+    'WEAK_STATUSES': ['DRAFT', 'REVIEW', 'PENDING'],
+    'WEAK_CATEGORIES': ['Triage', 'Threat Hunting', 'Manual Threat Hunting'],
+    # Noisy (weak): max hosts threshold reached this many times, or this many endpoints per day on average
+    'NOISY_MAXHOSTS_COUNT': 3,
+    'NOISY_AVG_DAILY_ENDPOINTS': 100,
+    # Similarity from which a complementary analytic on a SOLID technique makes the A gate PARTIAL
+    'SIMILARITY_PARTIAL': 0.6,
+    # Distinctive query values: in at most this share of the analytics (or at most VALUE_MIN_DF analytics)
+    'VALUE_MAX_SHARE': 0.05,
+    'VALUE_MIN_DF': 2,
+    # Related through values only: at least VALUE_MIN_SHARED values, or one in at most VALUE_RARE_DF analytics
+    'VALUE_MIN_SHARED': 2,
+    'VALUE_RARE_DF': 3,
+    # Fields whose values are never distinctive (replaces the default list)
+    'VALUE_IGNORED_FIELDS': [
+        'endpoint.os', 'endpoint.type', 'event.type', 'event.category', 'datasource.name',
+        'datasource.vendor', 'datasource.category', 'os.name', 'site.name',
+        'ActionType', 'OSPlatform', 'DeviceCategory',
+    ],
+    # Default and maximum number of related analytics returned
+    'MAX_RELATED': 20,
+    'MAX_RELATED_LIMIT': 100,
+}
+
 # For repo import when FK/M2M fields don't exist in your DB, should the missing relation be created
 # target_os and mitre_techniques won't be automatically created. If not in your database, analytic will be created without empty values
 # Vulnerabilities base score will default to 0
