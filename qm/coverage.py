@@ -33,7 +33,7 @@ from django.conf import settings
 from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 
-from .coverage_logic import KQL, POWERQUERY, classify, parse_query
+from .coverage_logic import KQL, POWERQUERY, classify, is_plain_word, parse_query, term_stem
 from .models import Analytic, Endpoint, MitreTechnique, Snapshot
 
 DEFAULT_CONFIG = {
@@ -313,12 +313,31 @@ def _summary(related, technique_coverage, config):
     return 'PASS', 'create', 'no duplicate or containment found among existing analytics'
 
 
-def _related_by_values(shared_values, df, config):
-    """True if the shared distinctive values are enough to relate two analytics."""
-    return bool(shared_values) and (
-        len(shared_values) >= config['VALUE_MIN_SHARED']
+def _related_values(shared_values, df, config, os_mismatch):
+    """Shared distinctive values that relate two analytics (empty list if they are not enough).
+
+    A file name and its stem (``secretsdump.py``, ``secretsdump``) count as one
+    value. When the two analytics target different OSes (``os_mismatch``), plain
+    words (e.g. ``security``, from a path) don't count: only values such as file
+    names, domains or hashes do.
+    """
+    if os_mismatch:
+        shared_values = [v for v in shared_values if not is_plain_word(v)]
+    if not shared_values:
+        return []
+    enough = (
+        len({term_stem(v) for v in shared_values}) >= config['VALUE_MIN_SHARED']
         or any(df.get(v, 0) <= config['VALUE_RARE_DF'] for v in shared_values)
     )
+    if not enough:
+        return []
+    # One value listed per stem (the rarest, then the longest form, e.g. secretsdump.py)
+    listed, stems = [], set()
+    for v in shared_values:
+        if term_stem(v) not in stems:
+            stems.add(term_stem(v))
+            listed.append(v)
+    return listed
 
 
 def _assessed_action(action, assessed):
@@ -400,9 +419,10 @@ def assess_coverage(params):
                       if any(_is_related_technique(t, m) for t in techniques)]
         matched_on += [f"threat:{entry['threats'][t]}" for t in sorted(threats & entry['threats'].keys())]
         matched_on += [f"actor:{entry['actors'][a]}" for a in sorted(actors & entry['actors'].keys())]
-        shared_values = sorted(distinctive & entry['parsed'].values, key=lambda v: (df.get(v, 0), v))
-        if not _related_by_values(shared_values, df, config):
-            shared_values = []
+        os_names = set(entry['target_os'].keys())
+        os_overlap = bool(target_os & os_names) if target_os and os_names else None
+        shared_values = sorted(distinctive & entry['parsed'].values, key=lambda v: (df.get(v, 0), -len(v), v))
+        shared_values = _related_values(shared_values, df, config, os_mismatch=os_overlap is False)
         matched_on += [f"query_value:{v}" for v in shared_values[:_MAX_VALUES_LISTED]]
         same_connector = analytic.connector.name == candidate['connector']
         # The logic is compared with every analytic (text only, cheap), so that a
@@ -412,7 +432,6 @@ def assess_coverage(params):
             matched_on.append('query_logic')
         if not matched_on or (not include_non_standing and not entry['standing']):
             continue
-        os_names = set(entry['target_os'].keys())
         related.append({
             'id': analytic.id,
             'name': analytic.name,
@@ -425,7 +444,7 @@ def assess_coverage(params):
             'confidence': analytic.confidence,
             'matched_on': matched_on,
             'same_connector': same_connector,
-            'os_overlap': bool(target_os & os_names) if target_os and os_names else None,
+            'os_overlap': os_overlap,
             'logic': logic,
             '_score': sum(math.log(1 + len(entries) / df.get(v, 1)) for v in shared_values),
         })

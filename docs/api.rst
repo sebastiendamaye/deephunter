@@ -900,7 +900,11 @@ Non-archived analytics are related to the candidate when they share
   a process name or a domain), i.e. values found in few analytics. At least two
   shared values are needed, or one value found in at most 3 analytics. Values
   of common fields (OS, event type, data source, ...) are ignored, and regex
-  escapes (``\b``, ``\s``, ...) are removed from regex values. This finds
+  escapes (``\b``, ``\s``, ...) are removed from regex values. A file name
+  also matches its stem (``secretsdump.py`` matches ``secretsdump``; both count
+  as one value). When both analytics have target OSes and none overlap
+  (``os_overlap: false``), plain words (e.g. ``security``, from a path) don't
+  count: only values such as file names, domains or hashes do. This finds
   analytics with a missing or wrong MITRE mapping, including in another query
   language.
 * ``query_logic``: their logic is a duplicate of the candidate, or contains or

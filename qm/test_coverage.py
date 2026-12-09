@@ -171,6 +171,30 @@ class CoverageAssessmentTests(AnalyticSignalsTestCase):
         self.assertEqual(related_ids, [two.id])
         self.assertEqual(self._related(result, two)['matched_on'], ['query_value:urlcache', 'query_value:certutil'])
 
+    def test_file_name_matches_its_stem(self):
+        # No MITRE mapping in common: found through 'secretsdump' only
+        existing = self._analytic('existing', "tgt.process.cmdline contains:anycase ('secretsdump', 'getTGT')",
+                                  ['T1558.003'])
+        result = self._assess("tgt.process.name = 'secretsdump.py' and tgt.process.cmdline contains 'krbtgt'",
+                              techniques=[])
+        self.assertEqual(self._related(result, existing)['matched_on'], ['query_value:secretsdump'])
+
+    def test_plain_words_do_not_relate_analytics_on_other_oses(self):
+        from qm.models import TargetOs
+        linux, windows = TargetOs.objects.create(name='Linux'), TargetOs.objects.create(name='Windows')
+        win_word = self._analytic('win_word', "tgt.file.path contains 'C:\\\\Windows\\\\security\\\\'")
+        win_word.target_os.set([windows])
+        win_file = self._analytic('win_file', "tgt.file.path contains 'pam_unix.so'")
+        win_file.target_os.set([windows])
+        no_os = self._analytic('no_os', "tgt.file.path contains 'security'")
+        result = self._assess("tgt.file.path contains '/lib/security/pam_unix.so'", techniques=[],
+                              target_os=['Linux'])
+        related_ids = {r['id'] for r in result['related_analytics']}
+        self.assertNotIn(win_word.id, related_ids)  # plain word, different OS
+        self.assertIn(win_file.id, related_ids)     # file name: kept despite the OS
+        self.assertIn(no_os.id, related_ids)        # no target OS: os_overlap unknown
+        self.assertIsNone(self._related(result, no_os)['os_overlap'])
+
     def test_related_truncated(self):
         for n in range(3):
             self._analytic(f'a{n}', f"tgt.process.name = '{n}'", ['T1003.006'])

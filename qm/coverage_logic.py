@@ -96,6 +96,15 @@ _OPERATOR_WORDS = frozenset({
 })
 
 
+# File extensions stripped to index the stem of a file name too, so that
+# "secretsdump.py" also matches "secretsdump"
+_FILE_EXTENSIONS = frozenset({
+    'py', 'pyc', 'exe', 'dll', 'sys', 'scr', 'ps1', 'psm1', 'psd1', 'bat', 'cmd', 'vbs', 'vbe', 'js',
+    'jse', 'wsf', 'hta', 'lnk', 'msi', 'jar', 'sh', 'bash', 'so', 'elf', 'bin', 'pl', 'rb', 'php', 'cpl', 'ocx',
+})
+_PLAIN_WORD_RE = re.compile(r'^[a-z]+$')
+
+
 class QueryParseError(ValueError):
     """The query could not be read as a list of conditions."""
 
@@ -376,7 +385,21 @@ def value_terms(value, regex=False):
         term = term.strip('._-')
         if len(term) >= _MIN_VALUE_LENGTH and not term.isdigit():
             terms.add(term)
+            stem = term_stem(term)
+            if stem != term and len(stem) >= _MIN_VALUE_LENGTH:
+                terms.add(stem)
     return terms
+
+
+def term_stem(term):
+    """File name without its extension (``secretsdump.py`` -> ``secretsdump``), else the term itself."""
+    stem, dot, extension = term.rpartition('.')
+    return stem if dot and stem and extension in _FILE_EXTENSIONS else term
+
+
+def is_plain_word(term):
+    """True for a term made of letters only (e.g. ``security``), i.e. not a file name, domain, hash..."""
+    return bool(_PLAIN_WORD_RE.match(term))
 
 
 def _is_operator_word(text):

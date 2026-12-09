@@ -108,12 +108,17 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(parsed.normalized, "anything = 1")
 
     def test_values_are_split_into_distinctive_terms(self):
-        self.assertEqual(value_terms("psexec\\\\.exe"), {"psexec.exe"})
+        self.assertEqual(value_terms("psexec\\\\.exe"), {"psexec.exe", "psexec"})
         self.assertEqual(
             value_terms("\\\\Users\\\\.*?\\\\AppData\\\\Local\\\\Temp\\\\Temp1_"),
             {"users", "appdata", "local", "temp", "temp1"},
         )
         self.assertIn("psexec.exe", pq(S1_PSEXEC).values)
+
+    def test_file_name_stem_is_a_term(self):
+        self.assertEqual(value_terms("secretsdump.py"), {"secretsdump.py", "secretsdump"})
+        self.assertEqual(value_terms("example.com"), {"example.com"})  # not a file extension
+        self.assertEqual(value_terms("a.py"), {"a.py"})  # stem too short to be a term
 
     def test_regex_escapes_are_not_terms(self):
         self.assertEqual(value_terms("\\bpip3?\\s+install", regex=True), {"pip3", "install"})
