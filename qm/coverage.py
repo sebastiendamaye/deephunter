@@ -34,7 +34,7 @@ from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 
 from .coverage_logic import KQL, POWERQUERY, classify, is_plain_word, parse_query, term_stem
-from .models import Analytic, Endpoint, MitreTechnique, Snapshot
+from .models import Analytic, Endpoint, MitreTechnique, Snapshot, TargetOs
 
 DEFAULT_CONFIG = {
     # Query language of each connector (connector name -> 'powerquery' | 'kql').
@@ -57,6 +57,9 @@ DEFAULT_CONFIG = {
     # day on average over the window
     'NOISY_MAXHOSTS_COUNT': 3,
     'NOISY_AVG_DAILY_ENDPOINTS': 100,
+    # ...or if it is mapped to more than this many MITRE techniques (broad mapping,
+    # e.g. an IOC rule mapped to every technique of a campaign)
+    'BROAD_MITRE_MAPPING': 5,
     # Similarity (share of conditions) from which a complementary analytic on a
     # SOLID technique makes the A gate PARTIAL
     'SIMILARITY_PARTIAL': 0.6,
@@ -140,7 +143,132 @@ def _weak_reasons(analytic, stats_row, config):
     avg = (stats_row or {}).get('avg_daily_endpoints')
     if avg is not None and avg >= config['NOISY_AVG_DAILY_ENDPOINTS']:
         reasons.append(f'noisy:avg_daily_endpoints={round(avg, 1)}')
+    mitre_count = len(analytic.mitre_techniques.all())
+    if mitre_count > config['BROAD_MITRE_MAPPING']:
+        reasons.append(f'broad_mitre_mapping:{mitre_count}')
     return reasons
+
+
+# --- Platform scope ------------------------------------------------------------
+
+_OS_ALIASES = {'osx': 'macos', 'mac': 'macos', 'darwin': 'macos', 'win': 'windows'}
+# Fields giving the OS in a query (lowercased): used to infer the scope
+_OS_FIELDS = frozenset({'endpoint.os', 'osplatform'})
+_OS_OPERATORS = frozenset({'=', '==', '=~', 'in', 'in:anycase', 'in:matchcase', 'in~'})
+_TIER_RANK = {'BLIND': 0, 'FRAGILE': 1, 'SOLID': 2}
+
+
+def _norm_os(name):
+    name = name.strip().lower()
+    return _OS_ALIASES.get(name, name)
+
+
+def _infer_os(parsed):
+    """OS values of the query's OS conditions (pure AND queries only: with OR / NOT, the OS can't be told)."""
+    if not (parsed.ok and parsed.conjunctive):
+        return []
+    found = []
+    for predicate in parsed.predicates:
+        if predicate.field.lower() in _OS_FIELDS and predicate.op in _OS_OPERATORS:
+            found += [v for v in predicate.values if v not in found]
+    return found
+
+
+def _scope(candidate, assessed_analytic, parsed_candidate):
+    """Platform scope of the technique tiers: {'target_os': [display names], 'source', '_norms': [...]}."""
+    display = {_norm_os(name): name for name in TargetOs.objects.values_list('name', flat=True)}
+    names = [n for n in candidate['target_os'] if n.strip()]
+    source = 'assessed_analytic' if assessed_analytic is not None else 'candidate'
+    if not names:
+        names = _infer_os(parsed_candidate)
+        source = 'inferred' if names else 'all'
+    norms = []
+    for name in names:
+        if _norm_os(name) not in norms:
+            norms.append(_norm_os(name))
+    return {
+        'target_os': [display.get(n, n) for n in norms],
+        'source': source,
+        '_norms': norms,
+        '_display': display,
+    }
+
+
+def _tier(included, weak, config):
+    strong = [e for e in included if not weak[e['analytic'].id]]
+    if len(strong) >= config['SOLID_MIN_STANDING'] and any(
+            e['analytic'].confidence >= config['SOLID_MIN_CONFIDENCE'] for e in strong):
+        return 'SOLID', strong
+    return ('FRAGILE' if included else 'BLIND'), strong
+
+
+def _coverage_block(included, weak, config):
+    """Tier and breakdown of a set of standing analytics (``weak``: weak reasons by analytic id)."""
+    tier, strong = _tier(included, weak, config)
+    by_status, by_category = {}, {}
+    for e in included:
+        a = e['analytic']
+        by_status[a.status] = by_status.get(a.status, 0) + 1
+        category = a.category.name if a.category else 'none'
+        by_category[category] = by_category.get(category, 0) + 1
+    ids = sorted(e['analytic'].id for e in included)
+    return {
+        'tier': tier,
+        'standing_analytics': len(included),
+        'strong_standing': len(strong),
+        'weak_standing': len(included) - len(strong),
+        'analytics': ids,
+        'weak_analytics': [i for i in ids if weak[i]],
+        'noisy_analytics': [i for i in ids if any(r.startswith('noisy:') for r in weak[i])],
+        'never_matched': sum(1 for e in included
+                             if not getattr(getattr(e['analytic'], 'analyticmeta', None), 'last_time_seen', None)),
+        'by_status': dict(sorted(by_status.items())),
+        'by_category': dict(sorted(by_category.items())),
+        'connectors': sorted({e['analytic'].connector.name for e in included}),
+        'target_os': sorted({name for e in included for name in e['target_os'].values()}),
+    }
+
+
+def _technique_coverage(technique, standing, base_weak, scope, config):
+    """Coverage of a technique, scoped to the candidate's OSes (or across all platforms)."""
+    norms = scope['_norms']
+    entry = {'technique': technique}
+    if not norms:
+        weak = base_weak
+        included = standing
+        per_os, excluded = None, []
+    else:
+        # Analytics without target OS may apply: counted, but as weak coverage
+        weak = {e['analytic'].id: base_weak[e['analytic'].id] + ([] if e['os_norms'] else ['target_os:unknown'])
+                for e in standing}
+        per_os, included_ids = [], set()
+        for norm in norms:
+            os_included = [e for e in standing if not e['os_norms'] or norm in e['os_norms']]
+            included_ids |= {e['analytic'].id for e in os_included}
+            block = {'os': scope['_display'].get(norm, norm), **_coverage_block(os_included, weak, config)}
+            block['excluded_analytics'] = [
+                {'id': e['analytic'].id, 'reason': 'os_mismatch', 'target_os': sorted(e['target_os'].values())}
+                for e in sorted(standing, key=lambda e: e['analytic'].id) if e['analytic'].id not in
+                {x['analytic'].id for x in os_included}
+            ]
+            per_os.append(block)
+        included = [e for e in standing if e['analytic'].id in included_ids]
+        excluded = [
+            {'id': e['analytic'].id, 'reason': 'os_mismatch', 'target_os': sorted(e['target_os'].values())}
+            for e in sorted(standing, key=lambda e: e['analytic'].id) if e['analytic'].id not in included_ids
+        ]
+    entry.update(_coverage_block(included, weak, config))
+    if per_os:
+        # Several OSes: the weakest one (a candidate adds nothing only if every OS is covered)
+        entry['tier'] = min((b['tier'] for b in per_os), key=_TIER_RANK.get)
+    by_connector = {}
+    for name in sorted({e['analytic'].connector.name for e in included}):
+        block = _coverage_block([e for e in included if e['analytic'].connector.name == name], weak, config)
+        by_connector[name] = {k: block[k] for k in ('tier', 'standing_analytics', 'strong_standing', 'analytics')}
+    entry['by_connector'] = by_connector
+    entry['excluded_analytics'] = excluded
+    entry['per_os'] = per_os
+    return entry, weak
 
 
 def _default_window():
@@ -233,13 +361,25 @@ def _ids(ids, limit=10):
 
 def _rationale(technique_coverage, summary_reason, related, unknown_techniques, assessed):
     parts = []
+    def counts(block):
+        if block['tier'] == 'BLIND':
+            return 'no standing analytic'
+        return f"{block['standing_analytics']} standing analytic(s), {block['strong_standing']} strong"
+
     for tc in technique_coverage:
         if tc['tier'] is None:
             continue
-        if tc['tier'] == 'BLIND':
-            detail = ' (no standing analytic)'
+        per_os = tc.get('per_os')
+        if per_os and len(per_os) == 1:
+            detail = f" on {per_os[0]['os']} ({counts(tc)}"
+        elif per_os:
+            detail = (" (weakest of " + ', '.join(f"{b['os']} {b['tier']}" for b in per_os)
+                      + f"; {counts(tc)}")
         else:
-            detail = f" ({tc['standing_analytics']} standing analytic(s), {tc['strong_standing']} strong)"
+            detail = f" ({counts(tc)}"
+        if tc.get('excluded_analytics'):
+            detail += '; excluded (other OS): ' + _ids([x['id'] for x in tc['excluded_analytics']])
+        detail += ')'
         if assessed is not None and tc['technique'] in assessed['mitre_techniques']:
             own = ('it is standing coverage itself' if assessed['standing']
                    else f"it is not standing itself: {', '.join(assessed['not_standing_reasons'])}")
@@ -382,7 +522,15 @@ def assess_coverage(params):
 
     threats = {t.strip().lower() for t in candidate['threats'] if t.strip()}
     actors = {a.strip().lower() for a in candidate['actors'] if a.strip()}
-    target_os = {o.strip().lower() for o in candidate['target_os'] if o.strip()}
+    # Platform scope of the technique tiers (and of os_overlap)
+    scope = _scope(candidate, params.get('analytic'), parsed_candidate)
+    target_os = set(scope['_norms'])
+    if scope['source'] == 'all':
+        warnings.append('target_os not given (and no OS condition found in the query): technique tiers are '
+                        'computed across all platforms.')
+    elif scope['source'] == 'inferred':
+        warnings.append(f"target_os not given: inferred from the query's OS condition "
+                        f"({', '.join(scope['target_os'])}); technique tiers are scoped to it.")
 
     # All non-archived analytics (the comparison set)
     corpus = list(
@@ -399,6 +547,7 @@ def assess_coverage(params):
             'threats': {t.name.lower(): t.name for t in analytic.threats.all()},
             'actors': {a.name.lower(): a.name for a in analytic.actors.all()},
             'target_os': {o.name.lower(): o.name for o in analytic.target_os.all()},
+            'os_norms': {_norm_os(o.name) for o in analytic.target_os.all()},
             'parsed': parse_query(analytic.query, _language(analytic.connector.name, config), ignored_fields),
             'standing': _is_standing(analytic),
         })
@@ -419,7 +568,7 @@ def assess_coverage(params):
                       if any(_is_related_technique(t, m) for t in techniques)]
         matched_on += [f"threat:{entry['threats'][t]}" for t in sorted(threats & entry['threats'].keys())]
         matched_on += [f"actor:{entry['actors'][a]}" for a in sorted(actors & entry['actors'].keys())]
-        os_names = set(entry['target_os'].keys())
+        os_names = entry['os_norms']
         os_overlap = bool(target_os & os_names) if target_os and os_names else None
         shared_values = sorted(distinctive & entry['parsed'].values, key=lambda v: (df.get(v, 0), -len(v), v))
         shared_values = _related_values(shared_values, df, config, os_mismatch=os_overlap is False)
@@ -461,7 +610,8 @@ def assess_coverage(params):
         graded_ids.add(assessed_analytic.id)
     stats = _window_stats(graded_ids, start, end)
 
-    # Technique coverage tiers (exact technique, standing analytics only, graded strong / weak)
+    # Technique coverage tiers (exact technique, standing analytics only, graded strong / weak,
+    # scoped to the candidate's OSes)
     technique_coverage = []
     for technique in techniques:
         if technique not in known:
@@ -469,42 +619,14 @@ def assess_coverage(params):
                 'technique': technique, 'tier': None, 'standing_analytics': 0, 'strong_standing': 0,
                 'weak_standing': 0, 'analytics': [], 'weak_analytics': [], 'noisy_analytics': [],
                 'never_matched': 0, 'by_status': {}, 'by_category': {}, 'connectors': [], 'target_os': [],
+                'by_connector': {}, 'excluded_analytics': [], 'per_os': None,
             })
             continue
         standing = technique_standing[technique]
-        weak = {e['analytic'].id: _weak_reasons(e['analytic'], stats.get(e['analytic'].id), config)
-                for e in standing}
-        strong = [e for e in standing if not weak[e['analytic'].id]]
-        if len(strong) >= config['SOLID_MIN_STANDING'] and any(
-                e['analytic'].confidence >= config['SOLID_MIN_CONFIDENCE'] for e in strong):
-            tier = 'SOLID'
-        elif standing:
-            tier = 'FRAGILE'
-        else:
-            tier = 'BLIND'
-        by_status, by_category = {}, {}
-        for e in standing:
-            a = e['analytic']
-            by_status[a.status] = by_status.get(a.status, 0) + 1
-            category = a.category.name if a.category else 'none'
-            by_category[category] = by_category.get(category, 0) + 1
-        technique_coverage.append({
-            'technique': technique,
-            'tier': tier,
-            'standing_analytics': len(standing),
-            'strong_standing': len(strong),
-            'weak_standing': len(standing) - len(strong),
-            'analytics': sorted(e['analytic'].id for e in standing),
-            'weak_analytics': sorted(i for i, reasons in weak.items() if reasons),
-            'noisy_analytics': sorted(i for i, reasons in weak.items()
-                                      if any(r.startswith('noisy:') for r in reasons)),
-            'never_matched': sum(1 for e in standing
-                                 if not getattr(getattr(e['analytic'], 'analyticmeta', None), 'last_time_seen', None)),
-            'by_status': dict(sorted(by_status.items())),
-            'by_category': dict(sorted(by_category.items())),
-            'connectors': sorted({e['analytic'].connector.name for e in standing}),
-            'target_os': sorted({name for e in standing for name in e['target_os'].values()}),
-        })
+        base_weak = {e['analytic'].id: _weak_reasons(e['analytic'], stats.get(e['analytic'].id), config)
+                     for e in standing}
+        entry, _ = _technique_coverage(technique, standing, base_weak, scope, config)
+        technique_coverage.append(entry)
 
     # The assessed analytic itself (analytic_id given): its own standing and health
     assessed = None
@@ -574,6 +696,8 @@ def assess_coverage(params):
         row = stats.get(r['id'])
         if r['standing']:
             r['weak_reasons'] = _weak_reasons(analytic, row, config)
+            if target_os and not analytic.target_os.all():
+                r['weak_reasons'].append('target_os:unknown')
             r['coverage'] = 'weak' if r['weak_reasons'] else 'strong'
         else:
             r['weak_reasons'] = []
@@ -590,6 +714,7 @@ def assess_coverage(params):
         'connector': candidate['connector'],
         'query_language': language,
         'window': {'start': start, 'end': end},
+        'scope': {'target_os': scope['target_os'], 'source': scope['source']},
         'technique_coverage': technique_coverage,
         'related_total': related_total,
         'related_truncated': related_total > len(related),

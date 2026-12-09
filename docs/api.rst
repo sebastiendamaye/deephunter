@@ -816,16 +816,24 @@ Response (abridged)::
         "connector": "sentinelone",
         "query_language": "powerquery",
         "window": {"start": "2026-09-10", "end": "2026-12-08"},
+        "scope": {"target_os": ["Linux"], "source": "candidate"},
         "technique_coverage": [
             {"technique": "T1003.006", "tier": "FRAGILE", "standing_analytics": 1,
              "strong_standing": 1, "weak_standing": 0, "analytics": [459],
              "weak_analytics": [], "noisy_analytics": [], "never_matched": 0,
              "by_status": {"PUB": 1}, "by_category": {"Detect": 1},
-             "connectors": ["sentinelone"], "target_os": ["Windows"]},
+             "connectors": ["sentinelone"], "target_os": ["Linux"],
+             "by_connector": {"sentinelone": {"tier": "FRAGILE", "standing_analytics": 1,
+                                              "strong_standing": 1, "analytics": [459]}},
+             "excluded_analytics": [{"id": 544, "reason": "os_mismatch", "target_os": ["Windows"]}],
+             "per_os": [{"os": "Linux", "tier": "FRAGILE", "standing_analytics": 1, "...": "...",
+                         "excluded_analytics": [{"id": 544, "reason": "os_mismatch",
+                                                 "target_os": ["Windows"]}]}]},
             {"technique": "T1558.003", "tier": "BLIND", "standing_analytics": 0,
              "strong_standing": 0, "weak_standing": 0, "analytics": [],
              "weak_analytics": [], "noisy_analytics": [], "never_matched": 0,
-             "by_status": {}, "by_category": {}, "connectors": [], "target_os": []}
+             "by_status": {}, "by_category": {}, "connectors": [], "target_os": [],
+             "by_connector": {}, "excluded_analytics": [], "per_os": [{"os": "Linux", "tier": "BLIND", "...": "..."}]}
         ],
         "related_total": 1,
         "related_truncated": false,
@@ -847,7 +855,7 @@ Response (abridged)::
         "summary": {
             "duplicates": [], "contained_in": [], "contains": [], "unassessed": [],
             "suggested_a": "PASS", "suggested_action": "create",
-            "rationale": "T1003.006 FRAGILE (1 standing analytic(s), 1 strong); T1558.003 BLIND (no standing analytic); no duplicate or containment found among existing analytics; based on metadata and query comparison only (no query was run)."
+            "rationale": "T1003.006 FRAGILE on Linux (1 standing analytic(s), 1 strong; excluded (other OS): #544); T1558.003 BLIND on Linux (no standing analytic); no duplicate or containment found among existing analytics; based on metadata and query comparison only (no query was run)."
         },
         "warnings": []
     }
@@ -865,9 +873,11 @@ Standing analytics are graded (``coverage``, with ``weak_reasons``):
 
 * ``strong``: published (``PUB``), not in a weak category, and not noisy.
 * ``weak``: ``DRAFT``, ``REVIEW`` or ``PENDING``; category ``Triage``,
-  ``Threat Hunting`` or ``Manual Threat Hunting``; or noisy: max hosts
-  threshold reached 3 times or more (``maxhosts_count``), or 100 endpoints or
-  more matched per day on average over the window.
+  ``Threat Hunting`` or ``Manual Threat Hunting``; noisy: max hosts threshold
+  reached 3 times or more (``maxhosts_count``), or 100 endpoints or more
+  matched per day on average over the window; mapped to more than 5 MITRE
+  techniques (``broad_mitre_mapping``); or without target OS when the tiers are
+  scoped to an OS (``target_os:unknown``).
 
 Tiers:
 
@@ -876,6 +886,29 @@ Tiers:
   ``Low`` confidence strong ones.
 * ``SOLID``: at least two strong standing analytics, at least one of
   ``Medium`` confidence or higher.
+
+**Platform scope.** The question is whether the technique is covered *where the
+candidate would run*, so the tiers are scoped to its OSes (``scope``):
+
+* ``source``: ``candidate`` (its ``target_os``), ``assessed_analytic`` (the
+  target OS of ``analytic_id``), ``inferred`` (from an ``endpoint.os`` /
+  ``OSPlatform`` condition of a pure AND query, with a warning) or ``all`` (no
+  OS known: tiers across all platforms, with a warning).
+* Analytics targeting other OSes only are not counted: they are listed in
+  ``excluded_analytics`` (``reason``: ``os_mismatch``). Analytics without
+  target OS may apply: they are counted, but as weak coverage
+  (``target_os:unknown``).
+* With several OSes, ``per_os`` gives the coverage of each one (with its own
+  ``excluded_analytics``), and ``tier`` is the weakest: a candidate covering
+  two platforms adds coverage unless both are covered. The counts and
+  ``analytics`` are over the analytics counted for at least one OS.
+* Connectors are not filtered (an analytic in another EDR on the same hosts is
+  real coverage); ``by_connector`` gives the tier per connector, to see whether
+  the coverage only exists in another tool.
+
+``summary.suggested_a`` and the rationale use the scoped tiers (e.g.
+``T1558.003 BLIND on Windows (no standing analytic; excluded (other OS):
+#780)``).
 
 Each entry also gives ``strong_standing`` / ``weak_standing``,
 ``weak_analytics``, ``noisy_analytics``, ``never_matched`` (standing analytics

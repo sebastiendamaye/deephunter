@@ -6,7 +6,7 @@ from django.test import override_settings
 from rest_framework.test import APIClient
 
 from qm.coverage import assess_coverage
-from qm.models import Analytic, AnalyticMeta, Category, MitreTechnique
+from qm.models import Analytic, AnalyticMeta, Category, MitreTechnique, TargetOs
 from qm.tests import AnalyticSignalsTestCase
 
 BASE = "endpoint.os = 'linux' and event.type = 'Process Creation' and tgt.process.name = 'secretsdump.py'"
@@ -26,12 +26,15 @@ class CoverageAssessmentTests(AnalyticSignalsTestCase):
                                               is_subtechnique=False)
         MitreTechnique.objects.create(mitre_id='T1558.003', name='Kerberoasting', is_subtechnique=True,
                                       mitre_technique=t1558)
+        self.linux = TargetOs.objects.create(name='Linux')
+        self.windows = TargetOs.objects.create(name='Windows')
 
-    def _analytic(self, name, query, techniques=(), **fields):
+    def _analytic(self, name, query, techniques=(), target_os=('Linux',), **fields):
         fields.setdefault('status', 'PUB')
         fields.setdefault('create_rule', False)
         analytic = Analytic.objects.create(name=name, connector=self.connector, query=query, **fields)
         analytic.mitre_techniques.set(MitreTechnique.objects.filter(mitre_id__in=techniques))
+        analytic.target_os.set(TargetOs.objects.filter(name__in=target_os))
         return analytic
 
     def _assess(self, query, techniques=('T1003.006',), **params):
@@ -180,13 +183,10 @@ class CoverageAssessmentTests(AnalyticSignalsTestCase):
         self.assertEqual(self._related(result, existing)['matched_on'], ['query_value:secretsdump'])
 
     def test_plain_words_do_not_relate_analytics_on_other_oses(self):
-        from qm.models import TargetOs
-        linux, windows = TargetOs.objects.create(name='Linux'), TargetOs.objects.create(name='Windows')
-        win_word = self._analytic('win_word', "tgt.file.path contains 'C:\\\\Windows\\\\security\\\\'")
-        win_word.target_os.set([windows])
-        win_file = self._analytic('win_file', "tgt.file.path contains 'pam_unix.so'")
-        win_file.target_os.set([windows])
-        no_os = self._analytic('no_os', "tgt.file.path contains 'security'")
+        win_word = self._analytic('win_word', "tgt.file.path contains 'C:\\\\Windows\\\\security\\\\'",
+                                  target_os=['Windows'])
+        win_file = self._analytic('win_file', "tgt.file.path contains 'pam_unix.so'", target_os=['Windows'])
+        no_os = self._analytic('no_os', "tgt.file.path contains 'security'", target_os=[])
         result = self._assess("tgt.file.path contains '/lib/security/pam_unix.so'", techniques=[],
                               target_os=['Linux'])
         related_ids = {r['id'] for r in result['related_analytics']}
@@ -194,6 +194,87 @@ class CoverageAssessmentTests(AnalyticSignalsTestCase):
         self.assertIn(win_file.id, related_ids)     # file name: kept despite the OS
         self.assertIn(no_os.id, related_ids)        # no target OS: os_overlap unknown
         self.assertIsNone(self._related(result, no_os)['os_overlap'])
+
+    # --- Platform scope of the technique tiers ---
+
+    def _kerberoasting(self):
+        """Two strong Linux analytics, one strong Windows analytic, one without target OS."""
+        return {
+            'linux_a': self._analytic('linux_a', "tgt.process.name = 'a'", ['T1558.003'], confidence=3),
+            'linux_b': self._analytic('linux_b', "tgt.process.name = 'b'", ['T1558.003']),
+            'win': self._analytic('win', "tgt.process.name = 'c'", ['T1558.003'], target_os=['Windows']),
+            'no_os': self._analytic('no_os', "tgt.process.name = 'd'", ['T1558.003'], target_os=[]),
+        }
+
+    def _tc(self, **params):
+        query = params.pop('query', "tgt.process.name = 'x'")
+        result = self._assess(query, techniques=['T1558.003'], **params)
+        return result, result['technique_coverage'][0]
+
+    def test_tier_scoped_to_candidate_os(self):
+        a = self._kerberoasting()
+        result, tc = self._tc(target_os=['Windows'])
+        self.assertEqual(result['scope'], {'target_os': ['Windows'], 'source': 'candidate'})
+        self.assertEqual(tc['tier'], 'FRAGILE')
+        self.assertEqual(tc['analytics'], sorted([a['win'].id, a['no_os'].id]))
+        self.assertEqual({x['id']: x['reason'] for x in tc['excluded_analytics']},
+                         {a['linux_a'].id: 'os_mismatch', a['linux_b'].id: 'os_mismatch'})
+        self.assertIn('T1558.003 FRAGILE on Windows', result['summary']['rationale'])
+        self.assertIn('excluded (other OS)', result['summary']['rationale'])
+
+        result, tc = self._tc(target_os=['Linux'])
+        self.assertEqual(tc['tier'], 'SOLID')
+        self.assertEqual([x['id'] for x in tc['excluded_analytics']], [a['win'].id])
+
+    def test_analytic_without_os_is_weak_in_a_scope(self):
+        a = self._kerberoasting()
+        _, tc = self._tc(target_os=['Linux'])
+        self.assertIn(a['no_os'].id, tc['analytics'])
+        self.assertIn(a['no_os'].id, tc['weak_analytics'])
+        self.assertEqual(tc['strong_standing'], 2)
+
+    def test_several_oses_take_the_weakest_tier(self):
+        self._kerberoasting()
+        _, tc = self._tc(target_os=['Linux', 'Windows'])
+        self.assertEqual([(b['os'], b['tier']) for b in tc['per_os']], [('Linux', 'SOLID'), ('Windows', 'FRAGILE')])
+        self.assertEqual(tc['tier'], 'FRAGILE')
+        self.assertEqual(tc['excluded_analytics'], [])
+
+    def test_no_os_keeps_all_platforms_with_a_warning(self):
+        a = self._kerberoasting()
+        result, tc = self._tc()
+        self.assertEqual(result['scope'], {'target_os': [], 'source': 'all'})
+        self.assertEqual(tc['analytics'], sorted(x.id for x in a.values()))
+        self.assertIsNone(tc['per_os'])
+        self.assertTrue(any('across all platforms' in w for w in result['warnings']))
+
+    def test_os_inferred_from_query(self):
+        self._kerberoasting()
+        result, tc = self._tc(query="endpoint.os = 'windows' and tgt.process.name = 'x'")
+        self.assertEqual(result['scope'], {'target_os': ['Windows'], 'source': 'inferred'})
+        self.assertEqual(tc['tier'], 'FRAGILE')
+        self.assertTrue(any('inferred' in w for w in result['warnings']))
+
+    def test_scope_from_assessed_analytic(self):
+        a = self._kerberoasting()
+        result = assess_coverage({'analytic': a['linux_a']})
+        self.assertEqual(result['scope'], {'target_os': ['Linux'], 'source': 'assessed_analytic'})
+        self.assertEqual([x['id'] for x in result['technique_coverage'][0]['excluded_analytics']], [a['win'].id])
+
+    def test_by_connector_breakdown(self):
+        a = self._kerberoasting()
+        _, tc = self._tc(target_os=['Linux'])
+        self.assertEqual(tc['by_connector']['testconnector']['analytics'],
+                         sorted([a['linux_a'].id, a['linux_b'].id, a['no_os'].id]))
+
+    def test_broad_mitre_mapping_is_weak(self):
+        for n in range(6):
+            MitreTechnique.objects.create(mitre_id=f'T150{n}', name=f'x{n}', is_subtechnique=False)
+        broad = self._analytic('broad', "tgt.process.name = 'a'",
+                               ['T1558.003'] + [f'T150{n}' for n in range(6)], confidence=3)
+        _, tc = self._tc(target_os=['Linux'])
+        self.assertEqual(tc['weak_analytics'], [broad.id])
+        self.assertEqual(tc['tier'], 'FRAGILE')
 
     def test_related_truncated(self):
         for n in range(3):

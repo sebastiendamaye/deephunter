@@ -632,15 +632,25 @@ def assess_coverage(
 
     Standing analytics (run daily, not expired, no query error) are graded
     strong (PUB, not Triage / Threat Hunting, not noisy) or weak (DRAFT,
-    REVIEW, PENDING, weak category, or noisy: max hosts threshold reached
-    repeatedly or many endpoints per day).
+    REVIEW, PENDING, weak category, noisy: max hosts threshold reached
+    repeatedly or many endpoints per day, broad_mitre_mapping: more than 5
+    techniques, or target_os:unknown in an OS scope).
+
+    Tiers are scoped to the candidate's platform (scope: {target_os, source}):
+    the target_os given, that of analytic_id, else inferred from an
+    endpoint.os / OSPlatform condition of the query, else all platforms (with
+    a warning). Give target_os for a reliable A gate. Analytics on other OSes
+    are listed in excluded_analytics (os_mismatch) and not counted; analytics
+    without target OS count as weak. With several OSes, per_os has one entry
+    per OS and tier is the weakest. by_connector shows the tier per connector
+    (connectors are not filtered).
 
     Returns:
       - technique_coverage: per technique, tier BLIND (no standing analytic),
         FRAGILE (standing analytics, but fewer than 2 strong ones or only Low
         confidence strong ones) or SOLID, with the standing analytic ids, the
         strong / weak counts, weak_analytics, noisy_analytics, never_matched,
-        by_status and by_category.
+        by_status, by_category, by_connector, excluded_analytics and per_os.
       - related_analytics: analytics on the same technique (or its parent /
         sub-techniques), threats, actors, or sharing distinctive query values
         (matched_on; values common to many analytics, such as OS names or

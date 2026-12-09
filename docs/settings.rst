@@ -257,6 +257,7 @@ COVERAGE_ASSESSMENT
   - ``QUERY_LANGUAGES``: query language of each connector (``powerquery`` or ``kql``), merged with the defaults. Queries of other connectors are compared as text only.
   - ``SOLID_MIN_STANDING`` / ``SOLID_MIN_CONFIDENCE``: a technique is ``SOLID`` with at least this many strong standing analytics, one of them at least this confidence (1 = Low, 2 = Medium, 3 = High, 4 = Critical).
   - ``WEAK_STATUSES`` / ``WEAK_CATEGORIES``: a standing analytic with one of these statuses or categories (category names compared case-insensitively) is weak coverage: it never makes a technique ``SOLID``.
+  - ``BROAD_MITRE_MAPPING``: a standing analytic mapped to more than this many MITRE techniques is weak coverage (``broad_mitre_mapping``), e.g. an IOC rule mapped to every technique of a campaign.
   - ``NOISY_MAXHOSTS_COUNT`` / ``NOISY_AVG_DAILY_ENDPOINTS``: a standing analytic is also weak (noisy) if the max hosts threshold was reached at least this many times, or if it matched at least this many endpoints per day on average over the window.
   - ``SIMILARITY_PARTIAL``: similarity from which a complementary analytic on a ``SOLID`` technique makes the suggested A gate ``PARTIAL``.
   - ``VALUE_MAX_SHARE`` / ``VALUE_MIN_DF``: a query value is distinctive (used to find related analytics) if it is found in at most this share of the analytics, or in at most ``VALUE_MIN_DF`` analytics.
@@ -280,6 +281,7 @@ COVERAGE_ASSESSMENT
 		'WEAK_CATEGORIES': ['Triage', 'Threat Hunting', 'Manual Threat Hunting'],
 		'NOISY_MAXHOSTS_COUNT': 3,
 		'NOISY_AVG_DAILY_ENDPOINTS': 100,
+		'BROAD_MITRE_MAPPING': 5,
 		'SIMILARITY_PARTIAL': 0.6,
 		'VALUE_MAX_SHARE': 0.05,
 		'VALUE_MIN_DF': 2,
