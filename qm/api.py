@@ -37,6 +37,7 @@ from .serializers import (
     AnalyticSerializer, ConnectorSerializer, CategorySerializer, TagSerializer,
     MitreTechniqueSerializer, ThreatNameSerializer, ThreatActorSerializer,
     TargetOsSerializer, VulnerabilitySerializer, SavedSearchSerializer,
+    CoverageAssessmentInputSerializer,
 )
 
 
@@ -479,6 +480,42 @@ class AnalyticEndpointsView(APIView):
             'truncated': len(endpoints) < endpoints_count,
             'endpoints': endpoints,
         })
+
+
+class CoverageAssessPermission(permissions.BasePermission):
+    """
+    FR #375 - The coverage assessment only reads analytics and their stats, so
+    it requires 'qm.view_analytic', even though it is a POST (with
+    StrictDjangoModelPermissions, a POST would require 'qm.add_analytic').
+    """
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.has_perm('qm.view_analytic'))
+
+
+class CoverageAssessView(APIView):
+    """
+    POST /api/coverage/assess/
+
+    FR #375 - Assess the coverage of a candidate analytic against the existing
+    analytics: technique coverage tiers, related analytics (with the logic
+    comparison and their health) and a suggested A (Additive) gate for the ATHF
+    GATES skill. No query is run: the assessment only uses the analytics'
+    metadata, their query text and their stored statistics (see qm/coverage.py).
+
+    The body is either a candidate (``connector`` + ``query``, plus
+    ``mitre_techniques``, ``target_os``, ``threats``, ``actors``) or an existing
+    ``analytic_id``; ``window`` and ``options`` are optional. The call is
+    synchronous and changes nothing. Requires 'qm.view_analytic'.
+    """
+    permission_classes = [CoverageAssessPermission]
+
+    def post(self, request):
+        serializer = CoverageAssessmentInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # Imported lazily, like the views helper used by the saved-search endpoints
+        from .coverage import assess_coverage
+        return Response(assess_coverage(serializer.validated_data))
 
 
 class _FilterQueryRequest:

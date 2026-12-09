@@ -557,6 +557,94 @@ def update_analytic(
     return _patch(f"/analytics/{analytic_id}/", payload)
 
 
+# --- Coverage assessment (FR #375) ----------------------------------------
+
+@mcp.tool()
+def assess_coverage(
+    connector: str | None = None,
+    query: str | None = None,
+    mitre_techniques: list[str] | None = None,
+    target_os: list[str] | None = None,
+    threats: list[str] | None = None,
+    actors: list[str] | None = None,
+    analytic_id: int | None = None,
+    candidate_id: str | None = None,
+    hunt_id: str | None = None,
+    window_start: str | None = None,
+    window_end: str | None = None,
+    include_non_standing: bool | None = None,
+    max_related: int | None = None,
+) -> dict:
+    """Assess whether a candidate detection adds coverage to the existing
+    DeepHunter analytics: use it to score the A (Additive) gate of GATES, or
+    before create_analytic, to avoid creating a duplicate.
+
+    No query is run: DeepHunter only compares the candidate with the existing
+    analytics' metadata (MITRE, threats, actors, target OS), their query text,
+    and uses their stored statistics to tell whether they actually work. The
+    call is synchronous and changes nothing.
+
+    Candidate (give either these, or analytic_id):
+      - connector, query: required. The query in the connector's language
+        (e.g. SentinelOne PowerQuery, KQL).
+      - mitre_techniques: MITRE IDs (e.g. ["T1003.006"]). Strongly recommended:
+        technique tiers and most related analytics come from them.
+      - target_os, threats, actors: optional names (e.g. ["Linux"], ["Impacket"]).
+    Or:
+      - analytic_id: assess an existing analytic against the other ones.
+    Optional:
+      - candidate_id, hunt_id: your references, echoed in the result.
+      - window_start, window_end (YYYY-MM-DD): period for the health statistics
+        of the existing analytics (default: the retention window).
+      - include_non_standing (default True): also return related analytics
+        that are not actual coverage (run_daily unset, expired, query error).
+      - max_related (default 20, max 100): number of related analytics returned.
+
+    Returns:
+      - technique_coverage: per technique, tier BLIND (no standing analytic),
+        FRAGILE (one, or only Low confidence ones) or SOLID, with the standing
+        analytic ids.
+      - related_analytics: analytics on the same technique (or its parent /
+        sub-techniques), threats, actors, or sharing distinctive query values
+        (matched_on). Each has standing, health (last_time_seen, window_hits,
+        days_with_hits, query_error, ...) and logic {type, method, similarity,
+        reasoning}, where type is, from the candidate's point of view:
+        duplicate, contained_in (the existing analytic already matches
+        everything the candidate matches), contains (the candidate is broader),
+        complementary, or unassessed (different query language).
+      - summary: suggested_a (PASS | PARTIAL | FAIL), suggested_action
+        (create | drop | merge_into:<id> | update:<id>) and a rationale.
+      - warnings.
+
+    How much to trust it: FAIL is only given on exact or structural evidence
+    (identical logic, or all conditions of a standing analytic in the
+    candidate), so it is reliable. PASS is weaker: a duplicate worded
+    differently, or written in another query language, can be missed. Check
+    the related analytics listed as unassessed or "related through query
+    values only" in the rationale before relying on a PASS.
+
+    Requires the `qm.view_analytic` permission.
+    """
+    payload = _drop_none({
+        "connector": connector,
+        "query": query,
+        "mitre_techniques": mitre_techniques,
+        "target_os": target_os,
+        "threats": threats,
+        "actors": actors,
+        "analytic_id": analytic_id,
+        "candidate_id": candidate_id,
+        "hunt_id": hunt_id,
+    })
+    window = _drop_none({"start": window_start, "end": window_end})
+    if window:
+        payload["window"] = window
+    options = _drop_none({"include_non_standing": include_non_standing, "max_related": max_related})
+    if options:
+        payload["options"] = options
+    return _post("/coverage/assess/", payload)
+
+
 # --- Hunting packages (saved searches) -------------------------------------
 
 @mcp.tool()

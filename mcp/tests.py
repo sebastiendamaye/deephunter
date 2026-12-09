@@ -179,3 +179,35 @@ class AnalyticMatchStatisticsTests(unittest.TestCase):
             "never_matched": False,
             "min_distinct_endpoints": 0,
         })
+
+
+class CoverageAssessmentTests(unittest.TestCase):
+    """FR #375 - assess_coverage sends the candidate, window and options to the API"""
+
+    def test_assess_coverage_candidate(self):
+        with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
+            mcp_module.assess_coverage(
+                connector="sentinelone",
+                query="endpoint.os = 'linux'",
+                mitre_techniques=["T1003.006"],
+                threats=["Impacket"],
+                hunt_id="H-0001",
+                window_start="2026-11-01",
+                window_end="2026-12-01",
+                include_non_standing=False,
+                max_related=5,
+            )
+        mock_post.assert_called_once_with("/coverage/assess/", {
+            "connector": "sentinelone",
+            "query": "endpoint.os = 'linux'",
+            "mitre_techniques": ["T1003.006"],
+            "threats": ["Impacket"],
+            "hunt_id": "H-0001",
+            "window": {"start": "2026-11-01", "end": "2026-12-01"},
+            "options": {"include_non_standing": False, "max_related": 5},
+        })
+
+    def test_assess_coverage_existing_analytic(self):
+        with mock.patch.object(mcp_module, "_post", return_value={"ok": True}) as mock_post:
+            mcp_module.assess_coverage(analytic_id=42)
+        mock_post.assert_called_once_with("/coverage/assess/", {"analytic_id": 42})

@@ -83,6 +83,11 @@ Read-only (need `qm.view_analytic`):
   `last_run_date` is the last day covered by a run, not a match date.
 - `get_analytic_stats(analytic_id, start_date?, end_date?)`: per-day hits,
   endpoints and anomaly flags.
+- `assess_coverage(connector, query, mitre_techniques?, …)` or
+  `assess_coverage(analytic_id=…)`: does a candidate add coverage to the
+  existing analytics? Technique tiers, related analytics (logic comparison
+  and health) and a suggested GATES A gate (`suggested_a`,
+  `suggested_action`). No query is run.
 - `get_analytic_endpoints(analytic_id, start_date?, end_date?, limit=100)`
   (needs `qm.view_endpoint`): matched endpoints with `days_matched`,
   `first_seen` and `last_seen`.

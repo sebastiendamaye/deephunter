@@ -248,6 +248,37 @@ AUTO_STATS_REGENERATION
 
 	AUTO_STATS_REGENERATION = True
 
+COVERAGE_ASSESSMENT
+*******************
+
+- **Type**: dictionary
+- **Description**: Optional. Settings of the coverage assessment (``POST /api/coverage/assess/`` and the ``assess_coverage`` MCP tool). Missing keys use the default values shown below.
+
+  - ``QUERY_LANGUAGES``: query language of each connector (``powerquery`` or ``kql``), merged with the defaults. Queries of other connectors are compared as text only.
+  - ``SOLID_MIN_STANDING`` / ``SOLID_MIN_CONFIDENCE``: a technique is ``SOLID`` with at least this many standing analytics, one of them at least this confidence (1 = Low, 2 = Medium, 3 = High, 4 = Critical).
+  - ``SIMILARITY_PARTIAL``: similarity from which a complementary analytic on a ``SOLID`` technique makes the suggested A gate ``PARTIAL``.
+  - ``VALUE_MAX_SHARE`` / ``VALUE_MIN_DF``: a query value is distinctive (used to find related analytics) if it is found in at most this share of the analytics, or in at most ``VALUE_MIN_DF`` analytics.
+  - ``MAX_RELATED`` / ``MAX_RELATED_LIMIT``: default and maximum number of related analytics returned.
+
+- **Example**:
+
+.. code-block:: python
+
+	COVERAGE_ASSESSMENT = {
+		'QUERY_LANGUAGES': {
+			'sentinelone': 'powerquery',
+			'microsoftdefender': 'kql',
+			'microsoftsentinel': 'kql',
+		},
+		'SOLID_MIN_STANDING': 2,
+		'SOLID_MIN_CONFIDENCE': 2,
+		'SIMILARITY_PARTIAL': 0.6,
+		'VALUE_MAX_SHARE': 0.05,
+		'VALUE_MIN_DF': 2,
+		'MAX_RELATED': 20,
+		'MAX_RELATED_LIMIT': 100,
+	}
+
 REPO_IMPORT_CREATE_FIELD_IF_NOT_EXIST
 *************************************
 

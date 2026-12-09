@@ -266,3 +266,74 @@ class SavedSearchSerializer(serializers.ModelSerializer):
     class Meta:
         model = SavedSearch
         fields = ['name', 'description', 'is_public']
+
+
+# --- FR #375 - Coverage assessment input -------------------------------------
+
+# Accept plain dates and ISO datetimes (only the date part is used)
+_COVERAGE_DATE_FORMATS = ['iso-8601', '%Y-%m-%dT%H:%M:%SZ', '%Y-%m-%dT%H:%M:%S.%fZ', '%Y-%m-%dT%H:%M:%S%z']
+
+
+class CoverageWindowSerializer(serializers.Serializer):
+    start = serializers.DateField(required=False, input_formats=_COVERAGE_DATE_FORMATS)
+    end = serializers.DateField(required=False, input_formats=_COVERAGE_DATE_FORMATS)
+
+    def validate(self, attrs):
+        if attrs.get('start') and attrs.get('end') and attrs['start'] > attrs['end']:
+            raise serializers.ValidationError({'start': 'start must be earlier than or equal to end.'})
+        return attrs
+
+
+class CoverageOptionsSerializer(serializers.Serializer):
+    include_non_standing = serializers.BooleanField(required=False, default=True)
+    max_related = serializers.IntegerField(required=False, min_value=1, max_value=100)
+
+
+class CoverageAssessmentInputSerializer(serializers.Serializer):
+    """
+    Input of POST /api/coverage/assess/ (see qm/coverage.py).
+
+    Either a candidate (``connector`` + ``query``, plus MITRE techniques and
+    other metadata) or an existing ``analytic_id`` must be given, not both.
+    Unknown MITRE techniques, threats or actors are not rejected (a candidate
+    may reference values DeepHunter doesn't have yet): they are reported as
+    warnings in the result.
+    """
+    candidate_id = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    hunt_id = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    analytic_id = serializers.IntegerField(required=False, allow_null=True)
+    connector = serializers.SlugRelatedField(
+        slug_field='name', queryset=Connector.objects.filter(domain='analytics'),
+        required=False, allow_null=True,
+    )
+    query = serializers.CharField(required=False, allow_blank=True)
+    mitre_techniques = serializers.ListField(child=serializers.CharField(max_length=15), required=False)
+    target_os = serializers.ListField(child=serializers.CharField(max_length=50), required=False)
+    threats = serializers.ListField(child=serializers.CharField(max_length=100), required=False)
+    actors = serializers.ListField(child=serializers.CharField(max_length=100), required=False)
+    window = CoverageWindowSerializer(required=False)
+    options = CoverageOptionsSerializer(required=False)
+
+    def validate(self, attrs):
+        analytic_id = attrs.get('analytic_id')
+        candidate_fields = [f for f in ('connector', 'query', 'mitre_techniques', 'target_os', 'threats', 'actors')
+                            if attrs.get(f)]
+        if analytic_id is not None:
+            if candidate_fields:
+                raise serializers.ValidationError(
+                    f"Give either analytic_id or a candidate, not both (got: {', '.join(candidate_fields)}).")
+            analytic = Analytic.objects.exclude(status='ARCH').filter(pk=analytic_id).first()
+            if analytic is None:
+                raise serializers.ValidationError({'analytic_id': f'No non-archived analytic with id {analytic_id}.'})
+            attrs['analytic'] = analytic
+            return attrs
+
+        errors = {}
+        if not attrs.get('connector'):
+            errors['connector'] = 'This field is required (unless analytic_id is given).'
+        if not (attrs.get('query') or '').strip():
+            errors['query'] = 'This field is required (unless analytic_id is given).'
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs['analytic'] = None
+        return attrs

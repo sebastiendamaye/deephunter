@@ -134,8 +134,8 @@ Authorization
 The API reuses DeepHunter's existing Django model permissions. The user tied
 to the token must hold the relevant permissions:
 
-* ``qm.view_analytic`` — to list/retrieve analytics and read their run status
-  and per-day statistics.
+* ``qm.view_analytic`` — to list/retrieve analytics, read their run status
+  and per-day statistics, and assess the coverage of a candidate analytic.
 * ``qm.add_analytic`` — to create analytics.
 * ``qm.change_analytic`` — to update analytics (``PATCH`` / ``PUT``).
 * ``qm.change_analytic_status`` — additionally required when an update changes
@@ -337,6 +337,15 @@ Response (``201 Created``)::
     {"name": "lolbin"}
 
 Posting a name that already exists returns a ``400`` validation error.
+
+Coverage assessment
+-------------------
+
+``POST /api/coverage/assess/``
+    Assess whether a candidate analytic adds coverage to the existing
+    analytics (technique tiers, related analytics, suggested A gate for
+    GATES). No query is run. See `Assess the coverage of a candidate`_ below. Requires
+    ``qm.view_analytic``.
 
 Hunting packages (saved searches)
 ---------------------------------
@@ -705,6 +714,215 @@ Endpoints are ordered by ``days_matched`` (descending), then ``last_seen``
 (descending), then hostname. DeepHunter does not store the number of hits per
 endpoint (only the daily total, see `Analytic statistics`_). Requires
 ``qm.view_endpoint``.
+
+Assess the coverage of a candidate
+----------------------------------
+
+``POST /api/coverage/assess/`` tells whether a candidate analytic (a query not
+created yet, or an existing analytic) adds coverage to the existing analytics:
+whether it duplicates, is contained in, contains or complements them, and how
+well its MITRE techniques are already covered. It is designed to score the A
+(Additive) gate of the ATHF GATES skill, and to check a candidate before
+creating it.
+
+**No query is run.** The assessment only uses the metadata of the existing
+analytics (MITRE, threats, actors, target OS, connector, status, ``run_daily``,
+expiration, confidence), their query text, and their stored statistics, which
+tell whether each related analytic is actual, working coverage. The call is
+synchronous, changes nothing, and requires ``qm.view_analytic``.
+
+.. code-block:: bash
+
+    curl -X POST https://deephunter.domain.tld/api/coverage/assess/ \
+         -H "Authorization: Token $TOKEN" \
+         -H "Content-Type: application/json" \
+         -d '{
+               "candidate_id": "linux-ad-attack-tooling-behavioral",
+               "hunt_id": "H-0001",
+               "connector": "sentinelone",
+               "query": "endpoint.os = '\''linux'\'' and event.type = '\''Process Creation'\'' and tgt.process.name in ('\''secretsdump.py'\'', '\''getuserspns.py'\'')",
+               "mitre_techniques": ["T1003.006", "T1558.003"],
+               "target_os": ["Linux"],
+               "threats": ["Impacket"]
+             }'
+
+Input fields:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 10 65
+
+   * - Field
+     - Required
+     - Description
+   * - ``connector``, ``query``
+     - yes [1]_
+     - Candidate logic, in the connector's query language
+   * - ``mitre_techniques``
+     - no
+     - MITRE IDs. Strongly recommended: technique tiers and most related
+       analytics come from them.
+   * - ``target_os``, ``threats``, ``actors``
+     - no
+     - Names. Threats and actors also select related analytics; target OS is
+       used for ``os_overlap``.
+   * - ``analytic_id``
+     - no [1]_
+     - Assess an existing (non-archived) analytic against the others. It is
+       excluded from the comparison.
+   * - ``candidate_id``, ``hunt_id``
+     - no
+     - Caller references, echoed in the result
+   * - ``window``
+     - no
+     - ``{"start", "end"}`` (``YYYY-MM-DD``, ISO datetimes accepted): period of
+       the health statistics. Defaults to the retention window.
+   * - ``options``
+     - no
+     - ``include_non_standing`` (default ``true``): also return related
+       analytics that are not actual coverage. ``max_related`` (default 20,
+       max 100): number of related analytics returned.
+
+.. [1] Give either ``connector`` + ``query`` (plus the optional metadata), or
+   ``analytic_id``, not both. Unknown MITRE techniques, threats or actors are not
+   rejected: they are reported in ``warnings``.
+
+Response (abridged)::
+
+    {
+        "candidate_id": "linux-ad-attack-tooling-behavioral",
+        "hunt_id": "H-0001",
+        "analytic_id": null,
+        "assessed_at": "2026-12-09T10:00:00Z",
+        "connector": "sentinelone",
+        "query_language": "powerquery",
+        "window": {"start": "2026-09-10", "end": "2026-12-08"},
+        "technique_coverage": [
+            {"technique": "T1003.006", "tier": "FRAGILE", "standing_analytics": 1,
+             "analytics": [459], "connectors": ["sentinelone"], "target_os": ["Windows"]},
+            {"technique": "T1558.003", "tier": "BLIND", "standing_analytics": 0,
+             "analytics": [], "connectors": [], "target_os": []}
+        ],
+        "related_total": 1,
+        "related_analytics": [
+            {
+                "id": 459, "name": "impacket_secretsdump_module_load", "status": "PUB",
+                "category": "Detect", "connector": "sentinelone", "run_daily": true,
+                "expiration_date": null, "standing": true, "confidence": 3,
+                "matched_on": ["mitre:T1003.006", "threat:Impacket"],
+                "same_connector": true, "os_overlap": false,
+                "logic": {"type": "complementary", "method": "predicate", "similarity": 0.12,
+                          "reasoning": "Distinct detection logic: 1 of 8 conditions shared."},
+                "health": {"last_time_seen": "2026-12-02", "window_hits": 3, "days_with_hits": 2,
+                           "distinct_endpoints": 2, "avg_daily_endpoints": 0.1,
+                           "stats_days_in_window": 90, "query_error": false, "maxhosts_count": 0}
+            }
+        ],
+        "summary": {
+            "duplicates": [], "contained_in": [], "contains": [],
+            "suggested_a": "PASS", "suggested_action": "create",
+            "rationale": "T1003.006 FRAGILE (1 standing analytic(s)); T1558.003 BLIND; no duplicate or containment found among existing analytics; based on metadata and query comparison only (no query was run)."
+        },
+        "warnings": []
+    }
+
+Technique coverage
+~~~~~~~~~~~~~~~~~~
+
+For each candidate technique, the *standing* analytics mapped to that exact
+technique are counted. An analytic is **standing** when it is actual coverage:
+not archived, ``run_daily`` set, not expired, and without a query error.
+
+* ``BLIND``: no standing analytic.
+* ``FRAGILE``: one standing analytic, or only ``Low`` confidence ones.
+* ``SOLID``: at least two standing analytics, at least one of ``Medium``
+  confidence or higher.
+
+Related analytics
+~~~~~~~~~~~~~~~~~
+
+Non-archived analytics are related to the candidate when they share
+(``matched_on``):
+
+* ``mitre:<id>``: the same technique, its parent or its sub-techniques (not
+  sibling sub-techniques).
+* ``threat:<name>`` / ``actor:<name>``.
+* ``query_value:<value>``: a distinctive literal of the candidate's query (e.g.
+  a process name or a domain), i.e. a value found in few analytics. This finds
+  analytics with a missing or wrong MITRE mapping, including in another query
+  language.
+* ``query_logic``: their logic is a duplicate of the candidate, or contains or
+  is contained in it, whatever their metadata.
+
+They are ordered by logic type (``duplicate`` first), then standing first.
+``related_total`` is the number before ``max_related`` is applied. ``health``
+comes from the stored statistics over ``window``; ``stats_days_in_window`` tells
+how many days have statistics, so that an analytic without statistics is not
+mistaken for one that never matches.
+
+Logic comparison
+~~~~~~~~~~~~~~~~
+
+The query text is compared, never run, for SentinelOne PowerQuery and KQL
+(Microsoft Defender, Microsoft Sentinel). Other connectors are compared as
+normalized text, with the same connector only. Only the filter part counts:
+display stages (``| columns``, ``| project``, ``| sort``, ...) are ignored. The
+query is read as conditions (``field operator value``) joined by
+``and``/``or``/``not``; values are only lowercased for case-insensitive
+operators.
+
+``logic.type``, from the candidate's point of view:
+
+* ``duplicate``: same conditions, in any order or form (``method``: ``exact``
+  or ``predicate``). Never decided from a similarity score.
+* ``contained_in``: the existing analytic has a subset of the candidate's
+  conditions (or a broader ``in`` list): it already matches everything the
+  candidate matches.
+* ``contains``: the reverse; the candidate is broader.
+* ``complementary``: anything else, with a ``similarity`` (share of conditions).
+* ``unassessed``: different query languages: no score.
+
+Containment is only claimed for queries that are pure ANDs of conditions, on the
+same connector, without processing stages (``| group``, ``| summarize``,
+``let``, ``join``, ...).
+
+Suggested A gate
+~~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 60 15 25
+
+   * - Condition (first match)
+     - ``suggested_a``
+     - ``suggested_action``
+   * - A standing analytic is a ``duplicate``
+     - ``FAIL``
+     - ``drop``
+   * - The candidate is ``contained_in`` a standing analytic
+     - ``FAIL``
+     - ``merge_into:<id>``
+   * - Same, but the analytic isn't standing (pending, not run daily, expired,
+       query error)
+     - ``PARTIAL``
+     - ``update:<id>`` (fix or reactivate it)
+   * - The candidate ``contains`` a standing analytic
+     - ``PASS``
+     - ``update:<id>`` (extend it, or retire the narrower rule)
+   * - A ``SOLID`` technique and a standing ``complementary`` analytic with a
+       similarity of 0.6 or more
+     - ``PARTIAL``
+     - ``create``
+   * - Otherwise
+     - ``PASS``
+     - ``create``
+
+``FAIL`` is only given on exact or structural evidence, so it is reliable.
+``PASS`` is weaker: an analytic detecting the same behavior with other fields or
+values, or in another query language, can be missed. The rationale lists the
+``unassessed`` analytics and those related through query values only, which
+should be checked before relying on a ``PASS``. Thresholds and the connector
+query languages can be changed with the ``COVERAGE_ASSESSMENT`` setting.
 
 Create an analytic (minimal)
 ----------------------------

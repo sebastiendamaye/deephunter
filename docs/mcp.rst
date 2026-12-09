@@ -169,6 +169,20 @@ Read-only (require ``qm.view_analytic``):
   ``last_seen``, for an optional date range (``limit`` defaults to 100;
   ``endpoints_count`` is always the total). The number of hits per endpoint
   is not stored, so endpoints are ranked by the number of days they matched.
+- ``assess_coverage`` -- assess whether a candidate detection adds coverage
+  to the existing analytics, e.g. to score the A (Additive) gate of the ATHF
+  GATES skill, or before ``create_analytic``. Pass the candidate
+  (``connector``, ``query``, ``mitre_techniques`` and optionally
+  ``target_os``, ``threats``, ``actors``), or an existing ``analytic_id``. It
+  returns technique tiers (``BLIND`` / ``FRAGILE`` / ``SOLID``), the related
+  analytics with their logic comparison (``duplicate``, ``contained_in``,
+  ``contains``, ``complementary``, ``unassessed``) and health, and a summary
+  with ``suggested_a`` (``PASS`` / ``PARTIAL`` / ``FAIL``) and
+  ``suggested_action``. **No query is run**: only metadata, query text and
+  stored statistics are used, and nothing is changed. ``FAIL`` is reliable
+  (exact or structural evidence); ``PASS`` can miss a duplicate worded
+  differently or in another query language. See
+  `Assess the coverage of a candidate <api.html#assess-the-coverage-of-a-candidate>`_.
 - ``list_saved_searches`` (requires ``qm.view_savedsearch``) -- list hunting
   packages (saved searches), to discover the exact name to pass to
   ``get_saved_search_endpoints``. **Only saved searches with "public"
@@ -266,6 +280,12 @@ Review an analytic's matches (``get_analytic_status``,
     "Which hosts does analytic 42 match? Is host01 still matching since the
      query change?"
     "List the analytics that have not matched since November 1st."
+
+Check the coverage of a candidate detection (``assess_coverage``)::
+
+    "Before I create it, does this query duplicate an existing DeepHunter
+     analytic? Score the GATES A gate for it."
+    "Is analytic 42 redundant with another analytic?"
 
 Query a hunting package / saved search (``list_saved_searches`` then
 ``get_saved_search_endpoints``)::

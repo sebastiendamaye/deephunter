@@ -18,6 +18,9 @@ Analytics:
   GET  /api/analytics/<id>/stats/  Per-day statistics (hits, endpoints, anomalies)
   GET  /api/analytics/<id>/endpoints/ Matched endpoints with days matched
 
+Coverage assessment (FR #375):
+  POST /api/coverage/assess/      Coverage of a candidate analytic vs existing analytics
+
 Hunting packages (saved searches):
   GET  /api/saved-searches/                    List hunting packages
   GET  /api/saved-searches/endpoints/?name=<n> Distinct endpoints matching a package
@@ -63,6 +66,9 @@ urlpatterns = [
     # FR #374 - Per-day statistics and matched endpoints of an analytic
     path('analytics/<int:pk>/stats/', api.AnalyticStatsView.as_view(), name='api_analytic_stats'),
     path('analytics/<int:pk>/endpoints/', api.AnalyticEndpointsView.as_view(), name='api_analytic_endpoints'),
+
+    # FR #375 - Coverage assessment of a candidate analytic (read-only POST)
+    path('coverage/assess/', api.CoverageAssessView.as_view(), name='api_coverage_assess'),
 
     # Hunting packages (saved searches). The endpoints report takes the package
     # name as a `?name=` query parameter (names may contain spaces or slashes).
