@@ -21,7 +21,8 @@ Standing analytics (run daily, not expired, no query error) are graded:
     and not noisy (max hosts threshold reached several times, or many endpoints
     matched per day);
   - weak: any other standing analytic (DRAFT, REVIEW, PENDING, weak category
-    or noisy). Weak analytics make a technique FRAGILE at most, never SOLID.
+    or noisy, or mapped to more than 5 distinct parent MITRE techniques).
+    Weak analytics make a technique FRAGILE at most, never SOLID.
 
 Thresholds and the connector -> query language mapping can be changed with the
 COVERAGE_ASSESSMENT setting (see docs/settings.rst).
@@ -57,8 +58,9 @@ DEFAULT_CONFIG = {
     # day on average over the window
     'NOISY_MAXHOSTS_COUNT': 3,
     'NOISY_AVG_DAILY_ENDPOINTS': 100,
-    # ...or if it is mapped to more than this many MITRE techniques (broad mapping,
-    # e.g. an IOC rule mapped to every technique of a campaign)
+    # ...or if it is mapped to more than this many distinct parent MITRE techniques
+    # (broad mapping, e.g. an IOC rule mapped to every technique of a campaign).
+    # Sub-techniques count as their parent: T1552, T1552.001 and T1552.004 count once.
     'BROAD_MITRE_MAPPING': 5,
     # Similarity (share of conditions) from which a complementary analytic on a
     # SOLID technique makes the A gate PARTIAL
@@ -143,9 +145,13 @@ def _weak_reasons(analytic, stats_row, config):
     avg = (stats_row or {}).get('avg_daily_endpoints')
     if avg is not None and avg >= config['NOISY_AVG_DAILY_ENDPOINTS']:
         reasons.append(f'noisy:avg_daily_endpoints={round(avg, 1)}')
-    mitre_count = len(analytic.mitre_techniques.all())
-    if mitre_count > config['BROAD_MITRE_MAPPING']:
-        reasons.append(f'broad_mitre_mapping:{mitre_count}')
+    # FR #376 - breadth = distinct parent techniques: sub-techniques of the same
+    # parent (and the parent itself) count once, as they detect one behavior
+    entries = {m.mitre_id.upper() for m in analytic.mitre_techniques.all()}
+    parents = len({_parent(m) for m in entries})
+    if parents > config['BROAD_MITRE_MAPPING']:
+        detail = f' ({len(entries)} entries)' if len(entries) != parents else ''
+        reasons.append(f'broad_mitre_mapping:{parents}{detail}')
     return reasons
 
 

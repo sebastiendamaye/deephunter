@@ -85,7 +85,8 @@ COVERAGE_ASSESSMENT = {
     # Noisy (weak): max hosts threshold reached this many times, or this many endpoints per day on average
     'NOISY_MAXHOSTS_COUNT': 3,
     'NOISY_AVG_DAILY_ENDPOINTS': 100,
-    # Weak: mapped to more than this many MITRE techniques (broad mapping)
+    # Weak: mapped to more than this many distinct parent MITRE techniques (broad mapping;
+    # sub-techniques count as their parent)
     'BROAD_MITRE_MAPPING': 5,
     # Similarity from which a complementary analytic on a SOLID technique makes the A gate PARTIAL
     'SIMILARITY_PARTIAL': 0.6,

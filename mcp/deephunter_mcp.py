@@ -634,7 +634,9 @@ def assess_coverage(
     strong (PUB, not Triage / Threat Hunting, not noisy) or weak (DRAFT,
     REVIEW, PENDING, weak category, noisy: max hosts threshold reached
     repeatedly or many endpoints per day, broad_mitre_mapping: more than 5
-    techniques, or target_os:unknown in an OS scope).
+    distinct parent techniques, sub-techniques of one parent counting once,
+    e.g. "broad_mitre_mapping:6 (9 entries)", or target_os:unknown in an OS
+    scope).
 
     Tiers are scoped to the candidate's platform (scope: {target_os, source}):
     the target_os given, that of analytic_id, else inferred from an

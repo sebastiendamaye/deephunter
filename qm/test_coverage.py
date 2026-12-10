@@ -276,6 +276,57 @@ class CoverageAssessmentTests(AnalyticSignalsTestCase):
         self.assertEqual(tc['weak_analytics'], [broad.id])
         self.assertEqual(tc['tier'], 'FRAGILE')
 
+    # FR #376 - broad_mitre_mapping counts distinct parent techniques
+
+    def _techniques(self, *mitre_ids):
+        """Create the missing techniques (sub-techniques linked to their parent)."""
+        for mitre_id in mitre_ids:
+            parent_id = mitre_id.split('.')[0]
+            parent, _ = MitreTechnique.objects.get_or_create(
+                mitre_id=parent_id, defaults={'name': parent_id, 'is_subtechnique': False})
+            if mitre_id != parent_id:
+                MitreTechnique.objects.get_or_create(
+                    mitre_id=mitre_id, defaults={'name': mitre_id, 'is_subtechnique': True,
+                                                 'mitre_technique': parent})
+        return list(mitre_ids)
+
+    def _breadth_reasons(self, *mitre_ids):
+        analytic = self._analytic('mapped', "tgt.process.name = 'm'", self._techniques(*mitre_ids))
+        assessed = assess_coverage({'analytic': analytic})['assessed_analytic']
+        return assessed['coverage'], [r for r in assessed['weak_reasons'] if r.startswith('broad_mitre_mapping')]
+
+    def test_broad_mapping_sub_techniques_of_one_parent_count_once(self):
+        self.assertEqual(self._breadth_reasons(
+            'T1552', 'T1552.001', 'T1552.002', 'T1552.003', 'T1552.004', 'T1552.005', 'T1552.006'),
+            ('strong', []))
+
+    def test_broad_mapping_mixed_parents_and_sub_techniques(self):
+        # Example of the FR: 7 entries over 5 parents (3 sub-techniques of T1552)
+        self.assertEqual(self._breadth_reasons(
+            'T1021.004', 'T1027.010', 'T1046', 'T1059.004', 'T1552.001', 'T1552.003', 'T1552.004'),
+            ('strong', []))
+
+    def test_broad_mapping_exactly_5_parents_is_not_broad(self):
+        self.assertEqual(self._breadth_reasons('T1001', 'T1002', 'T1003', 'T1004', 'T1005'), ('strong', []))
+
+    def test_broad_mapping_6_parents_is_broad(self):
+        self.assertEqual(self._breadth_reasons('T1001', 'T1002', 'T1003', 'T1004', 'T1005', 'T1006'),
+                         ('weak', ['broad_mitre_mapping:6']))
+
+    def test_broad_mapping_reason_shows_entry_count_when_different(self):
+        self.assertEqual(self._breadth_reasons(
+            'T1001', 'T1002', 'T1003', 'T1003.001', 'T1003.006', 'T1004', 'T1005', 'T1006', 'T1006.001'),
+            ('weak', ['broad_mitre_mapping:6 (9 entries)']))
+
+    def test_broad_mapping_on_sub_techniques_keeps_tier_solid(self):
+        # Two strong analytics on T1558.003; one also maps 7 entries over 5 parents: not weak, tier SOLID
+        self._analytic('focused', "tgt.process.name = 'a'", self._techniques(
+            'T1558.003', 'T1021.004', 'T1027.010', 'T1046', 'T1552.001', 'T1552.003', 'T1552.004'), confidence=3)
+        self._analytic('other', "tgt.process.name = 'b'", ['T1558.003'])
+        result, tc = self._tc(target_os=['Linux'])
+        self.assertEqual(tc['weak_analytics'], [])
+        self.assertEqual(tc['tier'], 'SOLID')
+
     def test_related_truncated(self):
         for n in range(3):
             self._analytic(f'a{n}', f"tgt.process.name = '{n}'", ['T1003.006'])

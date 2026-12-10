@@ -875,9 +875,16 @@ Standing analytics are graded (``coverage``, with ``weak_reasons``):
 * ``weak``: ``DRAFT``, ``REVIEW`` or ``PENDING``; category ``Triage``,
   ``Threat Hunting`` or ``Manual Threat Hunting``; noisy: max hosts threshold
   reached 3 times or more (``maxhosts_count``), or 100 endpoints or more
-  matched per day on average over the window; mapped to more than 5 MITRE
-  techniques (``broad_mitre_mapping``); or without target OS when the tiers are
-  scoped to an OS (``target_os:unknown``).
+  matched per day on average over the window; mapped to more than 5 distinct
+  parent MITRE techniques (``broad_mitre_mapping``); or without target OS when
+  the tiers are scoped to an OS (``target_os:unknown``).
+
+  The breadth counts parent techniques: the ``.NNN`` suffix of each
+  sub-technique is stripped and duplicates are removed, so a parent and its
+  sub-techniques (e.g. ``T1552``, ``T1552.001``, ``T1552.004``) count once. An
+  analytic mapping 7 entries over 5 parents is not broad. The weak reason gives
+  the parent count, followed by the entry count when they differ, e.g.
+  ``broad_mitre_mapping:6 (9 entries)``.
 
 Tiers:
 
