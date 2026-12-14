@@ -416,6 +416,7 @@ def rare_occurrences(request):
             'snapshot__analytic__relevance',
             'snapshot__analytic__description',
             'snapshot__analytic__query',
+            'snapshot__analytic__analyticmeta__last_time_seen',
             'hostname'
         )
         .exclude(snapshot__analytic__status='ARCH')
@@ -432,6 +433,7 @@ def rare_occurrences(request):
         'relevance': None,
         'description': None,
         'query': None,
+        'last_time_seen': None,
         'hostnames': set()
     })
 
@@ -447,6 +449,7 @@ def rare_occurrences(request):
         analytic['relevance'] = row['snapshot__analytic__relevance']
         analytic['description'] = row['snapshot__analytic__description']
         analytic['query'] = row['snapshot__analytic__query']
+        analytic['last_time_seen'] = row['snapshot__analytic__analyticmeta__last_time_seen']
         analytic['hostnames'].add(row['hostname'])
 
     # Filter analytics with rare occurrences
@@ -464,6 +467,7 @@ def rare_occurrences(request):
                 'relevance': analytic['relevance'],
                 'description': analytic['description'],
                 'query': analytic['query'],
+                'last_time_seen': analytic['last_time_seen'],
                 'distinct_hostnames': distinct_hostnames,
                 'endpoints': list(analytic['hostnames'])
             })
