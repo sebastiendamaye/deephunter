@@ -23,6 +23,15 @@ $('.btn').click(function(){
 	$("#d_"+this.id.split('_')[1]).load("/qm/"+this.id.split('_')[1]+"/detail/");
 });
 
+/* FR #377 - Trend cell: draw the sparklines, on page load and when htmx swaps a cell */
+function drawSparklines(root) {
+	$(root).find('.trend_sparkline').addBack('.trend_sparkline').each(function(){
+		var raw = $(this).attr('data-values');
+		$(this).sparkline(raw ? raw.split(',').map(Number) : []);
+	});
+}
+htmx.onLoad(drawSparklines);
+
 /* remove filter button */
 $('.button_filter').click(function(){
 	$( "#"+this.id.split('_')[1]+this.id.split('_')[2] ).prop( "checked", false );

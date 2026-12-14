@@ -614,7 +614,7 @@
 		<td class="acenter">{% if analytic.create_rule %}<img src="/static/admin/img/icon-yes.svg" />{% else %}<img src="/static/admin/img/icon-no.svg" />{% endif %}</td>
 		<td class="acenter">{% if analytic.dynamic_query %}<img src="/static/admin/img/icon-yes.svg" />{% else %}<img src="/static/admin/img/icon-no.svg" />{% endif %}</td>
 		<td class="acenter">{{ analytic.analyticmeta.maxhosts_count }}</td>
-		<td class="acenter"><span id="sparkline_{{ analytic.id }}"></span></td>		
+		<td class="acenter">{% include "partials/trend_cell.html" with analytic=analytic state=analytic.trend.state progress=analytic.trend.progress sparkline=analytic.trend.sparkline error=analytic.trend.error poll_qs=analytic.trend.poll_qs only %}</td>
         <td class="aright"><div{% if analytic.anomaly_alert_count %} class="alert_orange"{% endif %}>{{ analytic.hits_count }}</div></td>
 		<td class="aright"><div{% if analytic.anomaly_alert_endpoints %} class="alert_orange"{% endif %}>{{ analytic.hits_endpoints }}</div></td>
     </tr>
@@ -659,13 +659,5 @@
 </div>
 
 	<script src="/static/js/list_analytics.js"></script>
-
-	<script type="text/javascript" nonce="hf7hgo1ilm">
-	$(function() {
-		{% for analytic in analytics %}
-			$('#sparkline_{{ analytic.id }}').sparkline({{ analytic.sparkline }});
-		{% endfor %}
-	});
-	</script>
 
 {% endblock %}

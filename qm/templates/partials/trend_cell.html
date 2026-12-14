@@ -1,0 +1,13 @@
+{% comment %}FR #377 - Trend cell of the analytics list. It polls itself (see qm.views.trend_cell): the sparkline is replaced with the progress of the stats recalculation while it is running, and with an error if the recalculation failed.{% endcomment %}
+<div id="trend_cell_{{ analytic.id }}" class="trend_cell"
+	hx-get="/qm/{{ analytic.id }}/trendcell/?{{ poll_qs }}"
+	hx-trigger="every {% if state == 'running' %}5s{% else %}10s{% endif %}"
+	hx-swap="outerHTML">
+{% if state == 'running' %}
+	<span class="trend_progress" title="Statistics recalculation in progress: {{ progress }}%"><progress max="100" value="{{ progress }}"></progress> {{ progress }}%</span>
+{% elif state == 'failed' %}
+	<span class="trend_failed" title="{{ error }}"><i class="fa fa-exclamation-triangle"></i> Recalc. failed</span>
+{% else %}
+	<span class="trend_sparkline" data-values="{{ sparkline|join:',' }}"></span>
+{% endif %}
+</div>

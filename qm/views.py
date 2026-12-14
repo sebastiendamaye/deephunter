@@ -22,6 +22,9 @@ from .tasks import start_regenerate_stats, regenerate_campaign
 import ipaddress
 from connectors.utils import is_connector_enabled, is_connector_for_analytics, get_connector_conf
 from celery import current_app
+from celery.result import AsyncResult
+from celery.states import READY_STATES
+from uuid import UUID
 from .utils import get_campaign_date, get_available_statuses, find_sha_by_parent_sha
 from urllib.parse import urlencode, quote
 from .forms import (ReviewForm, EditAnalyticDescriptionForm, EditAnalyticNotesForm,
@@ -310,6 +313,9 @@ def list_analytics(request):
 
     analytics, posted_search, posted_filters = filter_analytics(request)
 
+    # FR #377 - Stats recalculations in progress (TasksStatus rows are named after the analytic)
+    running_tasks = {task.taskname: task for task in TasksStatus.objects.all()}
+
     for analytic in analytics:
         snapshot = Snapshot.objects.filter(analytic=analytic, date=datetime.today()-timedelta(days=1)).order_by('date')
         if len(snapshot) > 0:
@@ -322,9 +328,8 @@ def list_analytics(request):
             analytic.hits_endpoints = 0
             analytic.hits_count = 0
         
-        # Sparkline: show sparkline only for last 20 days event count
-        snapshots = Snapshot.objects.filter(analytic=analytic, date__gt=datetime.today()-timedelta(days=20))
-        analytic.sparkline = [snapshot.hits_endpoints for snapshot in snapshots]
+        # FR #377 - Trend cell: sparkline (last 20 days), or progress of a running stats recalculation
+        analytic.trend = trend_cell_context(analytic, running_tasks.get(analytic.name))
         
     # Paginate the analytics list
     analytics_count = analytics.count()
@@ -806,6 +811,92 @@ def progress(request, analytic_id):
         return HttpResponse(button)
     except:
         return HttpResponse(f'<button hx-get="/qm/{analytic_id}/regen/" class="buttonred">Regenerate stats</button>')
+
+def trend_sparkline(analytic):
+    """Values of the sparkline (Trend column of the analytics list): #hosts of the last 20 days"""
+    return list(
+        Snapshot.objects
+        .filter(analytic=analytic, date__gt=datetime.today()-timedelta(days=20))
+        .order_by('date')
+        .values_list('hits_endpoints', flat=True)
+    )
+
+def trend_cell_context(analytic, task=None, sparkline=None, taskid=None, tries=None, error=None):
+    """
+    FR #377 - Context of the Trend cell of the analytics list (partials/trend_cell.html).
+    The cell polls itself (see trend_cell). The query string of the next poll carries
+    the id of the recalculation task being followed, so that its outcome can be shown
+    once it is over, or the current sparkline values, so that the server can answer
+    "no change" (HTTP 204) when they are the same.
+    """
+    context = {'analytic': analytic}
+    if task:
+        context.update(state='running', progress=round(task.progress))
+        params = {'taskid': task.taskid}
+    elif error is not None:
+        context.update(state='failed', error=error)
+        params = {'taskid': taskid}
+    elif tries is not None:
+        # Task over (TasksStatus row deleted) but its outcome not stored by Celery yet
+        context.update(state='running', progress=100)
+        params = {'taskid': taskid, 'tries': tries}
+    else:
+        if sparkline is None:
+            sparkline = trend_sparkline(analytic)
+        context.update(state='idle', sparkline=sparkline)
+        params = {'sparkline': ','.join(map(str, sparkline))}
+    context['poll_qs'] = urlencode(params)
+    return context
+
+# FR #377 - Number of extra polls waiting for Celery to store the outcome of a finished task
+TREND_CELL_MAX_TRIES = 3
+
+@login_required
+@permission_required("qm.view_analytic", raise_exception=True)
+def trend_cell(request, analytic_id):
+    """
+    FR #377 - Trend cell of the analytics list: sparkline, progress of the stats
+    recalculation while it is running, or error if the recalculation failed.
+    """
+    analytic = get_object_or_404(Analytic, pk=analytic_id)
+
+    task = TasksStatus.objects.filter(taskname=analytic.name).first()
+    if task:
+        return render(request, 'partials/trend_cell.html', trend_cell_context(analytic, task))
+
+    # No recalculation running: the one followed by the previous poll (if any) is over
+    try:
+        taskid = str(UUID(request.GET.get('taskid', '')))
+    except ValueError:
+        taskid = None
+
+    if taskid:
+        result = AsyncResult(taskid)
+        if result.state == 'FAILURE':
+            return render(request, 'partials/trend_cell.html', trend_cell_context(
+                analytic, taskid=taskid, error=f'Statistics recalculation failed: {result.result}'))
+        if result.state not in READY_STATES:
+            # On failure, the task deletes its TasksStatus row before Celery stores its outcome
+            try:
+                tries = int(request.GET.get('tries', 0)) + 1
+            except ValueError:
+                tries = TREND_CELL_MAX_TRIES
+            if tries < TREND_CELL_MAX_TRIES:
+                return render(request, 'partials/trend_cell.html', trend_cell_context(
+                    analytic, taskid=taskid, tries=tries))
+        # A query error does not make the task fail, it stops the recalculation.
+        # The query_error flag is reset when the recalculation starts, so it was set by this one.
+        meta = getattr(analytic, 'analyticmeta', None)
+        if meta and meta.query_error:
+            return render(request, 'partials/trend_cell.html', trend_cell_context(
+                analytic, taskid=taskid,
+                error=f'Statistics recalculation stopped on a query error: {meta.query_error_message}'))
+
+    sparkline = trend_sparkline(analytic)
+    if not taskid and request.GET.get('sparkline') == ','.join(map(str, sparkline)):
+        # Nothing changed: htmx leaves the cell as is
+        return HttpResponse(status=204)
+    return render(request, 'partials/trend_cell.html', trend_cell_context(analytic, sparkline=sparkline))
 
 @login_required
 @permission_required("qm.delete_snapshot", raise_exception=True)

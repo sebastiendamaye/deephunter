@@ -473,3 +473,22 @@ div.pad5 {
 .padaround {
 	padding: 10px;
 }
+/* FR #377 - Trend cell: progress of the stats recalculation, or error */
+.trend_progress {
+	white-space: nowrap;
+	font-size: 11px;
+}
+
+.trend_progress progress {
+	width: 60px;
+	height: 12px;
+	vertical-align: middle;
+}
+
+.trend_failed {
+	white-space: nowrap;
+	font-size: 11px;
+	font-weight: bold;
+	color: #c00;
+	cursor: help;
+}

@@ -30,6 +30,7 @@ urlpatterns = [
     path('<int:analytic_id>/regen/', views.regen, name='regen'),
     path('cancelregen/<str:taskid>/', views.cancelregen, name='cancelregen'),
     path('<int:analytic_id>/progress/', views.progress, name='progress'),
+    path('<int:analytic_id>/trendcell/', views.trend_cell, name='trend_cell'),
     path('<int:analytic_id>/deletestats/', views.deletestats, name='deletestats'),
     path('netview/', views.netview, name='netview'),
     path('about/', views.about, name='about'),
