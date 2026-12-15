@@ -147,7 +147,8 @@ fi
 ######################################
 # CHECK IF NEW VERSION OF UPGRADE SCRIPT IS AVAILABLE
 #
-self_update
+# Bug #314 - Pass the script arguments (e.g. -v) so they are kept when the script restarts after a self-update
+self_update "$@"
 
 ######################################
 # GET SETTINGS
