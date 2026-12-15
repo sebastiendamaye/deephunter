@@ -5,6 +5,8 @@ Compatibility
 *************
 DeepHunter has been designed to run on a Linux environment. Ubuntu Server or Debian are the recommended OS to install DeepHunter.
 
+Since version 2.7, DeepHunter requires **Python 3.12 or newer** (required by Django 6). Use Ubuntu Server 24.04 LTS (or later) or Debian 13 (or later), which ship with a compatible Python version. The installer script checks the Python version and stops before making any change if it is too old.
+
 Automated installation (stable release)
 ***************************************
 The recommended way to install DeepHunter is to use the installer script. It will install all necessary dependencies, create a Python virtual environment, download DeepHunter, initialize the database, and configure Apache2 with mod-wsgi.
@@ -14,13 +16,15 @@ The recommended way to install DeepHunter is to use the installer script. It wil
 	- The installer script is to install DeepHunter from scratch. If you already have an existing installation, please refer to the `upgrading section <#upgrading-deephunter>`_.
    	- The installer script does a basic installation, which allows you to test and confirm that DeepHunter is working correctly. However, it may not be suitable for production use without further configuration.
 
-For example, to install version 2.6:
+For example, to install version 2.7:
 
 .. code-block:: sh
 
-   $ wget https://raw.githubusercontent.com/sebastiendamaye/deephunter/main/install/scripts/v2.6/installer-v2.6.sh
-   $ chmod +x installer-v2.6.sh
-   $ ./installer-v2.6.sh
+   $ wget https://raw.githubusercontent.com/sebastiendamaye/deephunter/main/install/scripts/v2.7/installer-v2.7.sh
+   $ chmod +x installer-v2.7.sh
+   $ ./installer-v2.7.sh
+
+The installer does not take any option. All command output is written to ``/tmp/install.log``; to follow the installation in detail, run ``tail -f /tmp/install.log`` in another terminal.
 
 Manual Installation (dev or advanced)
 *************************************
