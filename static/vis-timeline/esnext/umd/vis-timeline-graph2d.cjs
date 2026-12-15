@@ -4,8 +4,8 @@
  *
  * Create a fully customizable, interactive timeline with items and ranges.
  *
- * @version 8.5.4
- * @date    2026-08-12T15:55:41.709Z
+ * @version 8.6.0
+ * @date    2026-12-06T15:45:59.635Z
  *
  * @copyright (c) 2011-2017 Almende B.V, http://almende.com
  * @copyright (c) 2017-2019 visjs contributors, https://github.com/visjs
@@ -1877,7 +1877,10 @@ class Group {
       this.orderSubgroups();
     }
 
-    if (!this.visibleItems.includes(item)) {
+    // With clustering, the redraw that follows decides visibility: showing here
+    // renders and measures each item before it is clustered (one forced layout per item).
+    const deferToRedraw = this.itemSet.options.cluster && !item.isCluster;
+    if (!deferToRedraw && !this.visibleItems.includes(item)) {
       const range = this.itemSet.body.range; // TODO: not nice accessing the range like this
       this._checkIfVisible(item, this.visibleItems, range);
     }
@@ -9667,11 +9670,12 @@ class TimeStep {
 
   /**
    * get class name
+   * @param {Date|Moment} [date=this.current] date used to calculate classes
    * @return {string} class name
    */
-  getClassName() {
+  getClassName(date) {
     const _moment = this.moment;
-    const m = this.moment(this.current);
+    const m = this.moment(date ?? this.current);
     const current = m.locale ? m.locale("en") : m.lang("en"); // old versions of moment have .lang() function
     const step = this.step;
     const classNames = [];
@@ -9749,6 +9753,7 @@ class TimeStep {
         );
         classNames.push(today(current));
         classNames.push(even(current.hours()));
+        classNames.push(`vis-${current.format("dddd").toLowerCase()}`);
         break;
       case "weekday":
         classNames.push(`vis-${current.format("dddd").toLowerCase()}`);
@@ -10411,7 +10416,9 @@ class ItemSet extends Component {
     this.hammer.on("panstart", this._onDragStart.bind(this));
     this.hammer.on("panmove", this._onDrag.bind(this));
     this.hammer.on("panend", this._onDragEnd.bind(this));
-    this.hammer.get("pan").set({ threshold: 5, direction: modifiedHammer.ALL });
+    this.hammer
+      .get("pan")
+      .set({ threshold: 5, direction: modifiedHammer.DIRECTION_ALL });
     // delay addition on item click for trackpads...
     this.hammer.get("press").set({ time: 10000 });
 
@@ -14401,7 +14408,7 @@ LineGraph.prototype._updateYAxis = function (groupIds, groupRanges) {
     }
 
     // if there are items:
-    for (i = 0; i < groupIds.length; i++) {
+    for (let i = 0; i < groupIds.length; i++) {
       if (
         !Object.prototype.hasOwnProperty.call(groupRanges, groupIds[i]) ||
         groupRanges[groupIds[i]].ignore === true
@@ -14463,7 +14470,7 @@ LineGraph.prototype._updateYAxis = function (groupIds, groupRanges) {
     "__lineStackLeft",
     "__lineStackRight",
   ];
-  for (i = 0; i < tempGroups.length; i++) {
+  for (let i = 0; i < tempGroups.length; i++) {
     if (groupIds.indexOf(tempGroups[i]) != -1) {
       groupIds.splice(groupIds.indexOf(tempGroups[i]), 1);
     }
@@ -14802,6 +14809,7 @@ class TimeAxis extends Component {
     let count = 0;
     const MAX = 1000;
     let className;
+    let leftClassName;
 
     step.start();
     next = step.getCurrent();
@@ -14821,6 +14829,9 @@ class TimeAxis extends Component {
 
       prevWidth = width;
       width = xNext - x;
+      if (leftClassName == undefined && xNext > 0) {
+        leftClassName = className;
+      }
       switch (step.scale) {
         case "week":
           showMinorGrid = true;
@@ -14881,7 +14892,31 @@ class TimeAxis extends Component {
         leftText.length * (this.props.majorCharWidth || 10) + 10;
 
       if (xFirstMajorLabel == undefined || widthText < xFirstMajorLabel) {
-        this._repaintMajorText(0, leftText, orientation, className);
+        const dateClassName = step.getClassName(leftTime);
+        const groupedClassNames = (leftClassName || className)
+          .split(" ")
+          .filter(
+            (name) =>
+              name.startsWith("vis-h") ||
+              name === "vis-even" ||
+              name === "vis-odd",
+          );
+        this._repaintMajorText(
+          0,
+          leftText,
+          orientation,
+          [
+            ...dateClassName
+              .split(" ")
+              .filter(
+                (name) =>
+                  !name.startsWith("vis-h") &&
+                  name !== "vis-even" &&
+                  name !== "vis-odd",
+              ),
+            ...groupedClassNames,
+          ].join(" "),
+        );
       }
     }
 

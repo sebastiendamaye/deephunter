@@ -4,8 +4,8 @@
  *
  * Create a fully customizable, interactive timeline with items and ranges.
  *
- * @version 8.5.4
- * @date    2026-08-12T15:55:41.709Z
+ * @version 8.6.0
+ * @date    2026-12-06T15:45:59.635Z
  *
  * @copyright (c) 2011-2017 Almende B.V, http://almende.com
  * @copyright (c) 2017-2019 visjs contributors, https://github.com/visjs
@@ -854,10 +854,10 @@ function requireSharedStore () {
 	var store = sharedStore.exports = globalThis[SHARED] || defineGlobalProperty(SHARED, {});
 
 	(store.versions || (store.versions = [])).push({
-	  version: '3.49.0',
+	  version: '3.51.0',
 	  mode: IS_PURE ? 'pure' : 'global',
 	  copyright: '© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved.',
-	  license: 'https://github.com/zloirock/core-js/blob/v3.49.0/LICENSE',
+	  license: 'https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE',
 	  source: 'https://github.com/zloirock/core-js'
 	});
 	return sharedStore.exports;
@@ -870,9 +870,11 @@ function requireShared () {
 	if (hasRequiredShared) return shared;
 	hasRequiredShared = 1;
 	var store = /*@__PURE__*/ requireSharedStore();
+	// eslint-disable-next-line es/no-object-create -- safe
+	var create = Object.create || Object;
 
 	shared = function (key, value) {
-	  return store[key] || (store[key] = value || {});
+	  return store[key] || (store[key] = value || create(null));
 	};
 	return shared;
 }
@@ -2184,7 +2186,7 @@ var hasRequiredIterators;
 function requireIterators () {
 	if (hasRequiredIterators) return iterators;
 	hasRequiredIterators = 1;
-	iterators = {};
+	iterators = Object.create ? Object.create(null) : {};
 	return iterators;
 }
 
@@ -3306,48 +3308,65 @@ function requireIsArrayIteratorMethod () {
 	return isArrayIteratorMethod;
 }
 
-var getIteratorMethod$4;
-var hasRequiredGetIteratorMethod$5;
+var getInternalIterator;
+var hasRequiredGetInternalIterator;
 
-function requireGetIteratorMethod$5 () {
-	if (hasRequiredGetIteratorMethod$5) return getIteratorMethod$4;
-	hasRequiredGetIteratorMethod$5 = 1;
+function requireGetInternalIterator () {
+	if (hasRequiredGetInternalIterator) return getInternalIterator;
+	hasRequiredGetInternalIterator = 1;
 	var classof = /*@__PURE__*/ requireClassof();
+	var hasOwn = /*@__PURE__*/ requireHasOwnProperty();
+	var Iterators = /*@__PURE__*/ requireIterators();
+
+	getInternalIterator = function (it) {
+	  var klass = classof(it);
+	  if (klass === 'Arguments') klass = 'Array';
+	  return hasOwn(Iterators, klass) ? Iterators[klass] : undefined;
+	};
+	return getInternalIterator;
+}
+
+var getIteratorMethodInternal;
+var hasRequiredGetIteratorMethodInternal;
+
+function requireGetIteratorMethodInternal () {
+	if (hasRequiredGetIteratorMethodInternal) return getIteratorMethodInternal;
+	hasRequiredGetIteratorMethodInternal = 1;
 	var getMethod = /*@__PURE__*/ requireGetMethod();
 	var isNullOrUndefined = /*@__PURE__*/ requireIsNullOrUndefined();
-	var Iterators = /*@__PURE__*/ requireIterators();
+	var getInternalIterator = /*@__PURE__*/ requireGetInternalIterator();
 	var wellKnownSymbol = /*@__PURE__*/ requireWellKnownSymbol();
 
 	var ITERATOR = wellKnownSymbol('iterator');
 
-	getIteratorMethod$4 = function (it) {
+	getIteratorMethodInternal = function (it) {
 	  if (!isNullOrUndefined(it)) return getMethod(it, ITERATOR)
 	    || getMethod(it, '@@iterator')
-	    || Iterators[classof(it)];
+	    || getInternalIterator(it);
 	};
-	return getIteratorMethod$4;
+	return getIteratorMethodInternal;
 }
 
-var getIterator;
-var hasRequiredGetIterator;
+var getIteratorInternal;
+var hasRequiredGetIteratorInternal;
 
-function requireGetIterator () {
-	if (hasRequiredGetIterator) return getIterator;
-	hasRequiredGetIterator = 1;
+function requireGetIteratorInternal () {
+	if (hasRequiredGetIteratorInternal) return getIteratorInternal;
+	hasRequiredGetIteratorInternal = 1;
 	var call = /*@__PURE__*/ requireFunctionCall();
-	var aCallable = /*@__PURE__*/ requireACallable();
+	var isCallable = /*@__PURE__*/ requireIsCallable();
 	var anObject = /*@__PURE__*/ requireAnObject();
 	var tryToString = /*@__PURE__*/ requireTryToString();
-	var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+	var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethodInternal();
 
 	var $TypeError = TypeError;
 
-	getIterator = function (argument, usingIterator) {
+	getIteratorInternal = function (argument, usingIterator) {
 	  var iteratorMethod = arguments.length < 2 ? getIteratorMethod(argument) : usingIterator;
-	  if (aCallable(iteratorMethod)) return anObject(call(iteratorMethod, argument));
+	  if (isCallable(iteratorMethod)) return anObject(call(iteratorMethod, argument));
 	  throw new $TypeError(tryToString(argument) + ' is not iterable');
 	};
-	return getIterator;
+	return getIteratorInternal;
 }
 
 var iteratorClose;
@@ -3395,8 +3414,8 @@ function requireIterate () {
 	var isArrayIteratorMethod = /*@__PURE__*/ requireIsArrayIteratorMethod();
 	var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
 	var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
-	var getIterator = /*@__PURE__*/ requireGetIterator();
-	var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+	var getIterator = /*@__PURE__*/ requireGetIteratorInternal();
+	var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethodInternal();
 	var iteratorClose = /*@__PURE__*/ requireIteratorClose();
 
 	var $TypeError = TypeError;
@@ -6169,6 +6188,20 @@ function requireIsRawJson () {
 	return isRawJson;
 }
 
+var thisNumberValue;
+var hasRequiredThisNumberValue;
+
+function requireThisNumberValue () {
+	if (hasRequiredThisNumberValue) return thisNumberValue;
+	hasRequiredThisNumberValue = 1;
+	var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
+
+	// `thisNumberValue` abstract operation
+	// https://tc39.es/ecma262/#sec-thisnumbervalue
+	thisNumberValue = uncurryThis(1.1.valueOf);
+	return thisNumberValue;
+}
+
 var parseJsonString;
 var hasRequiredParseJsonString;
 
@@ -6259,38 +6292,54 @@ function requireEs_json_stringify () {
 	hasRequiredEs_json_stringify = 1;
 	var $ = /*@__PURE__*/ require_export();
 	var getBuiltIn = /*@__PURE__*/ requireGetBuiltIn();
-	var apply = /*@__PURE__*/ requireFunctionApply();
 	var call = /*@__PURE__*/ requireFunctionCall();
 	var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
 	var fails = /*@__PURE__*/ requireFails();
 	var isArray = /*@__PURE__*/ requireIsArray$6();
 	var isCallable = /*@__PURE__*/ requireIsCallable();
+	var isObject = /*@__PURE__*/ requireIsObject();
+	var create = /*@__PURE__*/ requireObjectCreate();
 	var isRawJSON = /*@__PURE__*/ requireIsRawJson();
 	var isSymbol = /*@__PURE__*/ requireIsSymbol();
 	var classof = /*@__PURE__*/ requireClassofRaw();
+	var thisNumberValue = /*@__PURE__*/ requireThisNumberValue();
+	var includes = /*@__PURE__*/ requireArrayIncludes().includes;
+	var hasOwn = /*@__PURE__*/ requireHasOwnProperty();
 	var toString = /*@__PURE__*/ requireToString();
-	var arraySlice = /*@__PURE__*/ requireArraySlice();
 	var parseJSONString = /*@__PURE__*/ requireParseJsonString();
 	var uid = /*@__PURE__*/ requireUid();
 	var NATIVE_SYMBOL = /*@__PURE__*/ requireSymbolConstructorDetection();
 	var NATIVE_RAW_JSON = /*@__PURE__*/ requireNativeRawJson();
 
 	var $String = String;
+	var $TypeError = TypeError;
 	var $stringify = getBuiltIn('JSON', 'stringify');
+	var $BigInt = getBuiltIn('BigInt');
+	var stringValueOf = uncurryThis(''.valueOf);
+	var booleanValueOf = uncurryThis(true.valueOf);
+	var bigIntValueOf = $BigInt && uncurryThis($BigInt.prototype.valueOf);
 	var exec = uncurryThis(/./.exec);
 	var charAt = uncurryThis(''.charAt);
 	var charCodeAt = uncurryThis(''.charCodeAt);
 	var replace = uncurryThis(''.replace);
 	var slice = uncurryThis(''.slice);
 	var push = uncurryThis([].push);
+	var pop = uncurryThis([].pop);
 	var numberToString = uncurryThis(1.1.toString);
 
 	var surrogates = /[\uD800-\uDFFF]/g;
 	var leadingSurrogates = /^[\uD800-\uDBFF]$/;
 	var trailingSurrogates = /^[\uDC00-\uDFFF]$/;
+	var digits = /^\d+$/;
 
-	var MARK = uid();
-	var MARK_LENGTH = MARK.length;
+	// a placeholder of a raw JSON value
+	var RAW_MARK = uid();
+	// a prefix of keys of a reordered object, see `createOrderedObject`
+	var KEY_MARK = uid();
+	// the last key of a reordered object, marks the end of its serialization
+	var END_MARK = uid();
+	var RAW_MARK_LENGTH = RAW_MARK.length;
+	var KEY_MARK_LENGTH = KEY_MARK.length;
 
 	var WRONG_SYMBOLS_CONVERSION = !NATIVE_SYMBOL || fails(function () {
 	  var symbol = getBuiltIn('Symbol')('stringify detection');
@@ -6308,16 +6357,13 @@ function requireEs_json_stringify () {
 	    || $stringify('\uDEAD') !== '"\\udead"';
 	});
 
-	var stringifyWithProperSymbolsConversion = WRONG_SYMBOLS_CONVERSION ? function (it, replacer) {
-	  var args = arraySlice(arguments);
-	  var $replacer = getReplacerFunction(replacer);
-	  if (!isCallable($replacer) && (it === undefined || isSymbol(it))) return; // IE8 returns string on undefined
-	  args[1] = function (key, value) {
-	    // some old implementations (like WebKit) could pass numbers as keys
-	    if (isCallable($replacer)) value = call($replacer, this, $String(key), value);
-	    if (!isSymbol(value)) return value;
-	  };
-	  return apply($stringify, null, args);
+	var isRawJSONValue = NATIVE_RAW_JSON ? getBuiltIn('JSON', 'isRawJSON') : isRawJSON;
+
+	var stringifyWithProperSymbolsConversion = WRONG_SYMBOLS_CONVERSION ? function (it, replacer, space) {
+	  return $stringify(it, function (key, value) {
+	    var replaced = call(replacer, this, key, value);
+	    if (!isSymbol(replaced)) return replaced;
+	  }, space);
 	} : $stringify;
 
 	var fixIllFormedJSON = function (match, offset, string) {
@@ -6331,26 +6377,92 @@ function requireEs_json_stringify () {
 	  } return match;
 	};
 
-	var getReplacerFunction = function (replacer) {
-	  if (isCallable(replacer)) return replacer;
+	// `PropertyList` of `JSON.stringify`
+	// https://tc39.es/ecma262/#sec-json.stringify
+	var getPropertyList = function (replacer) {
 	  if (!isArray(replacer)) return;
 	  var rawLength = replacer.length;
-	  var keys = [];
+	  var propertyList = [];
+	  // a null prototype object is used as a set of already added keys to keep the deduplication linear
+	  var addedKeys = create(null);
 	  for (var i = 0; i < rawLength; i++) {
 	    var element = replacer[i];
-	    if (typeof element == 'string') push(keys, element);
-	    else if (typeof element == 'number' || classof(element) === 'Number' || classof(element) === 'String') push(keys, toString(element));
-	  }
-	  var keysLength = keys.length;
-	  var root = true;
-	  return function (key, value) {
-	    if (root) {
-	      root = false;
-	      return value;
+	    var key;
+	    if (typeof element == 'string') key = element;
+	    else if (typeof element == 'number' || classof(element) === 'Number' || classof(element) === 'String') key = toString(element);
+	    else continue;
+	    if (!hasOwn(addedKeys, key)) {
+	      addedKeys[key] = true;
+	      push(propertyList, key);
 	    }
-	    if (isArray(this)) return value;
-	    for (var j = 0; j < keysLength; j++) if (keys[j] === key) return value;
+	  }
+	  return propertyList;
+	};
+
+	// values with such an internal slot are unwrapped by `SerializeJSONProperty` instead of being serialized as objects
+	var hasInternalSlot = function (valueOf, it) {
+	  try {
+	    valueOf(it);
+	    return true;
+	  } catch (error) {
+	    return false;
+	  }
+	};
+
+	// the slot check is expensive, so it's performed only for the kind reported by the value itself -
+	// a value lying about its kind via `Symbol.toStringTag` is serialized as an ordinary object
+	var isBoxedPrimitive = function (it) {
+	  var kind = classof(it);
+	  return (kind === 'Number' && hasInternalSlot(thisNumberValue, it))
+	    || (kind === 'String' && hasInternalSlot(stringValueOf, it))
+	    || (kind === 'Boolean' && hasInternalSlot(booleanValueOf, it))
+	    || (!!bigIntValueOf && kind === 'BigInt' && hasInternalSlot(bigIntValueOf, it));
+	};
+
+	// only objects serialized by `SerializeJSONObject` are affected by the property list
+	var isSerializedAsObject = function (it) {
+	  if (!isObject(it) || isCallable(it) || isArray(it)) return false;
+	  try {
+	    return !isBoxedPrimitive(it);
+	  // `classof` reads `Symbol.toStringTag`, so a proxy could throw - it has no internal slots anyway
+	  } catch (error) {
+	    return true;
+	  }
+	};
+
+	// the engine unwraps it in the same order as it would read the original property,
+	// so the property is read lazily and `toJSON` is called once and with the original key
+	var createElementHolder = function (holder, key) {
+	  return {
+	    toJSON: function () {
+	      var element = holder[key];
+	      if (isObject(element) || typeof element == 'bigint') {
+	        var elementToJSON = element.toJSON;
+	        if (isCallable(elementToJSON)) element = call(elementToJSON, element, key);
+	      } return element;
+	    }
 	  };
+	};
+
+	// own keys of objects are sorted - integer-like keys are moved to the beginning,
+	// so such keys should be marked and restored in the serialized string
+	var getKeyPrefix = function (propertyList) {
+	  for (var i = 0, length = propertyList.length; i < length; i++) {
+	    if (exec(digits, propertyList[i])) return KEY_MARK;
+	  } return '';
+	};
+
+	// `SerializeJSONObject` iterates the property list, so the value is replaced with an object with keys in this order
+	var createOrderedObject = function (value, propertyList, keyPrefix) {
+	  // keys are not marked if the property list has no integer-like keys, so `Object.prototype`
+	  // with a setter, a non-writable property or `__proto__` should not intercept the assignment
+	  var ordered = create(null);
+	  for (var i = 0, length = propertyList.length; i < length; i++) {
+	    var key = propertyList[i];
+	    ordered[keyPrefix + key] = createElementHolder(value, key);
+	  }
+	  ordered[END_MARK] = null;
+	  return ordered;
 	};
 
 	// `JSON.stringify` method
@@ -6358,20 +6470,57 @@ function requireEs_json_stringify () {
 	// https://github.com/tc39/proposal-json-parse-with-source
 	if ($stringify) $({ target: 'JSON', stat: true, arity: 3, forced: WRONG_SYMBOLS_CONVERSION || ILL_FORMED_UNICODE || !NATIVE_RAW_JSON }, {
 	  stringify: function stringify(text, replacer, space) {
-	    var replacerFunction = getReplacerFunction(replacer);
+	    var replacerFunction = isCallable(replacer) ? replacer : undefined;
+	    var propertyList = replacerFunction ? undefined : getPropertyList(replacer);
+	    var keyPrefix = propertyList && getKeyPrefix(propertyList);
 	    var rawStrings = [];
+	    var openObjects = [];
+	    var parentOrdered = [];
+	    var currentOrdered;
+	    var marked = false;
+	    var root = true;
 
 	    var json = stringifyWithProperSymbolsConversion(text, function (key, value) {
 	      // some old implementations (like WebKit) could pass numbers as keys
-	      var v = isCallable(replacerFunction) ? call(replacerFunction, this, $String(key), value) : value;
-	      return !NATIVE_RAW_JSON && isRawJSON(v) ? MARK + (push(rawStrings, v.rawJSON) - 1) : v;
+	      key = $String(key);
+
+	      if (propertyList) {
+	        if (key === END_MARK) {
+	          pop(openObjects);
+	          currentOrdered = pop(parentOrdered);
+	          return;
+	        }
+	        if (root) root = false;
+	        // the innermost reordered object already contains only keys of the property list and arrays are not
+	        // affected by it, the rest of objects (like objects with a fake `Symbol.toStringTag`) are filtered here
+	        else if (this !== currentOrdered && !isArray(this) && !includes(propertyList, key)) return;
+	      } else if (replacerFunction) value = call(replacerFunction, this, key, value);
+
+	      if (isRawJSONValue(value)) {
+	        if (NATIVE_RAW_JSON) return value;
+	        marked = true;
+	        return RAW_MARK + (push(rawStrings, value.rawJSON) - 1);
+	      }
+
+	      if (propertyList && isSerializedAsObject(value)) {
+	        // reordered objects are new each time, so cycles should be detected before the engine does it
+	        if (includes(openObjects, value)) throw new $TypeError('Converting circular structure to JSON');
+	        var ordered = createOrderedObject(value, propertyList, keyPrefix);
+	        push(openObjects, value);
+	        push(parentOrdered, currentOrdered);
+	        currentOrdered = ordered;
+	        if (keyPrefix) marked = true;
+	        return ordered;
+	      }
+
+	      return value;
 	    }, space);
 
 	    if (typeof json != 'string') return json;
 
 	    if (ILL_FORMED_UNICODE) json = replace(json, surrogates, fixIllFormedJSON);
 
-	    if (NATIVE_RAW_JSON) return json;
+	    if (!marked) return json;
 
 	    var result = '';
 	    var length = json.length;
@@ -6381,9 +6530,9 @@ function requireEs_json_stringify () {
 	      if (chr === '"') {
 	        var end = parseJSONString(json, ++i).end - 1;
 	        var string = slice(json, i, end);
-	        result += slice(string, 0, MARK_LENGTH) === MARK
-	          ? rawStrings[slice(string, MARK_LENGTH)]
-	          : '"' + string + '"';
+	        if (slice(string, 0, RAW_MARK_LENGTH) === RAW_MARK) result += rawStrings[slice(string, RAW_MARK_LENGTH)];
+	        else if (slice(string, 0, KEY_MARK_LENGTH) === KEY_MARK) result += '"' + slice(string, KEY_MARK_LENGTH) + '"';
+	        else result += '"' + string + '"';
 	        i = end;
 	      } else result += chr;
 	    }
@@ -7641,15 +7790,15 @@ function requireToPrimitive () {
 var toPrimitiveExports = /*@__PURE__*/ requireToPrimitive();
 var _Symbol$toPrimitive = /*@__PURE__*/getDefaultExportFromCjs(toPrimitiveExports);
 
-function toPrimitive(t, r) {
+function toPrimitive(t, e) {
   if ("object" != _typeof(t) || !t) return t;
-  var e = t[_Symbol$toPrimitive];
-  if (void 0 !== e) {
-    var i = e.call(t, r);
+  var r;
+  if ("undefined" != typeof _Symbol$1 && void 0 !== (r = t[_Symbol$toPrimitive])) {
+    var i = r.call(t, e);
     if ("object" != _typeof(i)) return i;
     throw new TypeError("@@toPrimitive must return a primitive value.");
   }
-  return ("string" === r ? String : Number)(t);
+  return ("string" === e ? String : Number)(t);
 }
 
 function toPropertyKey(t) {
@@ -7941,6 +8090,23 @@ var _Array$isArray$1 = /*@__PURE__*/getDefaultExportFromCjs(isArrayExports$1);
 
 function _arrayWithHoles(r) {
   if (_Array$isArray$1(r)) return r;
+}
+
+var getIteratorMethod$4;
+var hasRequiredGetIteratorMethod$5;
+
+function requireGetIteratorMethod$5 () {
+	if (hasRequiredGetIteratorMethod$5) return getIteratorMethod$4;
+	hasRequiredGetIteratorMethod$5 = 1;
+	var getInternalIterator = /*@__PURE__*/ requireGetInternalIterator();
+	var wellKnownSymbol = /*@__PURE__*/ requireWellKnownSymbol();
+
+	var ITERATOR = wellKnownSymbol('iterator');
+
+	getIteratorMethod$4 = function (it) {
+	  return it[ITERATOR] || it['@@iterator'] || getInternalIterator(it);
+	};
+	return getIteratorMethod$4;
 }
 
 var getIteratorMethod_1;
@@ -8240,9 +8406,10 @@ function requireArrayFrom () {
 	var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
 	var createProperty = /*@__PURE__*/ requireCreateProperty();
 	var setArrayLength = /*@__PURE__*/ requireArraySetLength();
-	var getIterator = /*@__PURE__*/ requireGetIterator();
-	var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+	var getIterator = /*@__PURE__*/ requireGetIteratorInternal();
+	var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethodInternal();
 	var iteratorClose = /*@__PURE__*/ requireIteratorClose();
+	var doesNotExceedSafeInteger = /*@__PURE__*/ requireDoesNotExceedSafeInteger();
 
 	var $Array = Array;
 
@@ -8264,6 +8431,11 @@ function requireArrayFrom () {
 	    iterator = getIterator(O, iteratorMethod);
 	    next = iterator.next;
 	    for (;!(step = call(next, iterator)).done; index++) {
+	      try {
+	        doesNotExceedSafeInteger(index);
+	      } catch (error) {
+	        iteratorClose(iterator, 'throw', error);
+	      }
 	      value = mapping ? callWithSafeIterationClosing(iterator, mapfn, [step.value, index], true) : step.value;
 	      try {
 	        createProperty(result, index, value);
@@ -8525,90 +8697,6 @@ function requireIsArray () {
 
 var isArrayExports = requireIsArray();
 var _Array$isArray = /*@__PURE__*/getDefaultExportFromCjs(isArrayExports);
-
-var es_array_reverse = {};
-
-var hasRequiredEs_array_reverse;
-
-function requireEs_array_reverse () {
-	if (hasRequiredEs_array_reverse) return es_array_reverse;
-	hasRequiredEs_array_reverse = 1;
-	var $ = /*@__PURE__*/ require_export();
-	var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
-	var isArray = /*@__PURE__*/ requireIsArray$6();
-
-	var nativeReverse = uncurryThis([].reverse);
-	var test = [1, 2];
-
-	// `Array.prototype.reverse` method
-	// https://tc39.es/ecma262/#sec-array.prototype.reverse
-	// fix for Safari 12.0 bug
-	// https://bugs.webkit.org/show_bug.cgi?id=188794
-	$({ target: 'Array', proto: true, forced: String(test) === String(test.reverse()) }, {
-	  reverse: function reverse() {
-	    // eslint-disable-next-line no-self-assign -- dirty hack
-	    if (isArray(this)) this.length = this.length;
-	    return nativeReverse(this);
-	  }
-	});
-	return es_array_reverse;
-}
-
-var reverse$3;
-var hasRequiredReverse$3;
-
-function requireReverse$3 () {
-	if (hasRequiredReverse$3) return reverse$3;
-	hasRequiredReverse$3 = 1;
-	requireEs_array_reverse();
-	var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
-
-	reverse$3 = getBuiltInPrototypeMethod('Array', 'reverse');
-	return reverse$3;
-}
-
-var reverse$2;
-var hasRequiredReverse$2;
-
-function requireReverse$2 () {
-	if (hasRequiredReverse$2) return reverse$2;
-	hasRequiredReverse$2 = 1;
-	var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
-	var method = /*@__PURE__*/ requireReverse$3();
-
-	var ArrayPrototype = Array.prototype;
-
-	reverse$2 = function (it) {
-	  var own = it.reverse;
-	  return it === ArrayPrototype || (isPrototypeOf(ArrayPrototype, it) && own === ArrayPrototype.reverse) ? method : own;
-	};
-	return reverse$2;
-}
-
-var reverse$1;
-var hasRequiredReverse$1;
-
-function requireReverse$1 () {
-	if (hasRequiredReverse$1) return reverse$1;
-	hasRequiredReverse$1 = 1;
-	var parent = /*@__PURE__*/ requireReverse$2();
-
-	reverse$1 = parent;
-	return reverse$1;
-}
-
-var reverse;
-var hasRequiredReverse;
-
-function requireReverse () {
-	if (hasRequiredReverse) return reverse;
-	hasRequiredReverse = 1;
-	reverse = /*@__PURE__*/ requireReverse$1();
-	return reverse;
-}
-
-var reverseExports = requireReverse();
-var _reverseInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(reverseExports);
 
 var es_object_assign = {};
 
@@ -9573,7 +9661,8 @@ function requireArrayFill () {
 
 	// `Array.prototype.fill` method implementation
 	// https://tc39.es/ecma262/#sec-array.prototype.fill
-	arrayFill = function fill(value /* , start = 0, end = @length */) {
+	// eslint-disable-next-line es/no-array-prototype-fill -- fallback included
+	arrayFill = [].fill || function fill(value /* , start = 0, end = @length */) {
 	  var O = toObject(this);
 	  var length = lengthOfArrayLike(O);
 	  var argumentsLength = arguments.length;
@@ -13119,8 +13208,8 @@ Activator$1.current = null;
  */
 Activator$1.prototype.destroy = function () {
   this.deactivate();
-  for (const callback of _reverseInstanceProperty(_context2 = _spliceInstanceProperty(_context3 = this._cleanupQueue).call(_context3, 0)).call(_context2)) {
-    var _context2, _context3;
+  for (const callback of _spliceInstanceProperty(_context2 = this._cleanupQueue).call(_context2, 0).toReversed()) {
+    var _context2;
     callback();
   }
 };
@@ -13452,8 +13541,8 @@ function deepExtend(a, b) {
           copyOrDelete(a, b, prop, allowDeletion);
         }
       } else if (_Array$isArray(b[prop])) {
-        var _context4;
-        a[prop] = _sliceInstanceProperty$1(_context4 = b[prop]).call(_context4);
+        var _context3;
+        a[prop] = _sliceInstanceProperty$1(_context3 = b[prop]).call(_context3);
       } else {
         copyOrDelete(a, b, prop, allowDeletion);
       }
@@ -13845,8 +13934,8 @@ function overrideOpacity(color, opacity) {
  * @returns Hex color string (for example: '#0acdc0').
  */
 function RGBToHex(red, green, blue) {
-  var _context5;
-  return "#" + _sliceInstanceProperty$1(_context5 = ((1 << 24) + (red << 16) + (green << 8) + blue).toString(16)).call(_context5, 1);
+  var _context4;
+  return "#" + _sliceInstanceProperty$1(_context4 = ((1 << 24) + (red << 16) + (green << 8) + blue).toString(16)).call(_context4, 1);
 }
 /**
  * Parse a color property into an object with border, background, and highlight colors.
@@ -13858,8 +13947,8 @@ function parseColor(inputColor, defaultColor) {
   if (isString(inputColor)) {
     let colorStr = inputColor;
     if (isValidRGB(colorStr)) {
-      var _context6;
-      const rgb = _mapInstanceProperty(_context6 = colorStr.substr(4).substr(0, colorStr.length - 5).split(",")).call(_context6, function (value) {
+      var _context5;
+      const rgb = _mapInstanceProperty(_context5 = colorStr.substr(4).substr(0, colorStr.length - 5).split(",")).call(_context5, function (value) {
         return _parseInt(value);
       });
       colorStr = RGBToHex(rgb[0], rgb[1], rgb[2]);
@@ -15026,7 +15115,7 @@ let ColorPicker$1 = class ColorPicker {
    * @private
    */
   _create() {
-    var _context7, _context8, _context9, _context0;
+    var _context6, _context7, _context8, _context9;
     this.frame = document.createElement("div");
     this.frame.className = "vis-color-picker";
     this.colorPickerDiv = document.createElement("div");
@@ -15059,7 +15148,7 @@ let ColorPicker$1 = class ColorPicker {
       this.opacityRange.type = "range"; // Not supported on IE9
       this.opacityRange.min = "0";
       this.opacityRange.max = "100";
-    } catch (err) {
+    } catch (_unused) {
       // TODO: Add some error handling.
     }
     this.opacityRange.value = "100";
@@ -15069,7 +15158,7 @@ let ColorPicker$1 = class ColorPicker {
       this.brightnessRange.type = "range"; // Not supported on IE9
       this.brightnessRange.min = "0";
       this.brightnessRange.max = "100";
-    } catch (err) {
+    } catch (_unused2) {
       // TODO: Add some error handling.
     }
     this.brightnessRange.value = "100";
@@ -15104,19 +15193,19 @@ let ColorPicker$1 = class ColorPicker {
     this.cancelButton = document.createElement("div");
     this.cancelButton.className = "vis-button vis-cancel";
     this.cancelButton.innerText = "cancel";
-    this.cancelButton.onclick = _bindInstanceProperty(_context7 = this._hide).call(_context7, this, false);
+    this.cancelButton.onclick = _bindInstanceProperty(_context6 = this._hide).call(_context6, this, false);
     this.applyButton = document.createElement("div");
     this.applyButton.className = "vis-button vis-apply";
     this.applyButton.innerText = "apply";
-    this.applyButton.onclick = _bindInstanceProperty(_context8 = this._apply).call(_context8, this);
+    this.applyButton.onclick = _bindInstanceProperty(_context7 = this._apply).call(_context7, this);
     this.saveButton = document.createElement("div");
     this.saveButton.className = "vis-button vis-save";
     this.saveButton.innerText = "save";
-    this.saveButton.onclick = _bindInstanceProperty(_context9 = this._save).call(_context9, this);
+    this.saveButton.onclick = _bindInstanceProperty(_context8 = this._save).call(_context8, this);
     this.loadButton = document.createElement("div");
     this.loadButton.className = "vis-button vis-load";
     this.loadButton.innerText = "load last";
-    this.loadButton.onclick = _bindInstanceProperty(_context0 = this._loadLast).call(_context0, this);
+    this.loadButton.onclick = _bindInstanceProperty(_context9 = this._loadLast).call(_context9, this);
     this.frame.appendChild(this.colorPickerDiv);
     this.frame.appendChild(this.arrowDiv);
     this.frame.appendChild(this.brightnessLabel);
@@ -15568,7 +15657,7 @@ let Configurator$1 = class Configurator {
       range.type = "range"; // not supported on IE9
       range.min = min;
       range.max = max;
-    } catch (err) {
+    } catch (_unused3) {
       // TODO: Add some error handling.
     }
     range.step = step;
@@ -16307,6 +16396,7 @@ let Validator$1 = class Validator {
     let closestMatchPath = [];
     const lowerCaseOption = option.toLowerCase();
     let indexMatch = undefined;
+    // oxlint-disable-next-line guard-for-in -- Options use prototype inheritance to override defaults, parent options, etc.
     for (const op in options) {
       let distance;
       if (options[op].__type__ !== undefined && recursive === true) {
@@ -16318,8 +16408,8 @@ let Validator$1 = class Validator {
           indexMatch = result.indexMatch;
         }
       } else {
-        var _context1;
-        if (_indexOfInstanceProperty(_context1 = op.toLowerCase()).call(_context1, lowerCaseOption) !== -1) {
+        var _context0;
+        if (_indexOfInstanceProperty(_context0 = op.toLowerCase()).call(_context0, lowerCaseOption) !== -1) {
           indexMatch = op;
         }
         distance = Validator.levenshteinDistance(option, op);
@@ -17443,6 +17533,13 @@ function require_default () {
 	    ) {
 	      return "";
 	    }
+	  } else if (name === "action" || name === "formaction") {
+	    // Only allow HTTP(S) or relative form URLs; the href/src data:image/ exception does not apply.
+	    // A relative URL's first segment cannot contain a colon; colons in queries and fragments are not schemes.
+	    value = _.trim(value);
+	    if (!/^https?:\/\//i.test(value) && /^[^/?#]*:/.test(value)) {
+	      return "";
+	    }
 	  } else if (name === "background") {
 	    // filter `background` attribute (maybe no use)
 	    // `javascript:`
@@ -18039,7 +18136,9 @@ function requireXss () {
 	function shallowCopyObject(obj) {
 	  var ret = {};
 	  for (var i in obj) {
-	    ret[i] = obj[i];
+	    if (Object.prototype.hasOwnProperty.call(obj, i)) {
+	      ret[i] = obj[i];
+	    }
 	  }
 	  return ret;
 	}
@@ -18047,15 +18146,55 @@ function requireXss () {
 	function keysToLowerCase(obj) {
 	  var ret = {};
 	  for (var i in obj) {
-	    if (Array.isArray(obj[i])) {
-	      ret[i.toLowerCase()] = obj[i].map(function (item) {
-	        return item.toLowerCase();
-	      });
-	    } else {
-	      ret[i.toLowerCase()] = obj[i];
+	    if (Object.prototype.hasOwnProperty.call(obj, i)) {
+	      if (Array.isArray(obj[i])) {
+	        ret[i.toLowerCase()] = obj[i].map(function (item) {
+	          return item.toLowerCase();
+	        });
+	      } else {
+	        ret[i.toLowerCase()] = obj[i];
+	      }
 	    }
 	  }
 	  return ret;
+	}
+
+	/**
+	 * Use a caller-supplied function only when it is an own property.
+	 * `undefined` and other non-functions fall back to the default.
+	 * Do not read the option with ||: a missing own property would still
+	 * resolve to a polluted Object.prototype.
+	 *
+	 * @param {Object} options
+	 * @param {String} key
+	 * @param {Function} fallback
+	 * @return {Function}
+	 */
+	function ownFunction(options, key, fallback) {
+	  if (Object.prototype.hasOwnProperty.call(options, key) && typeof options[key] === 'function') {
+	    return options[key];
+	  }
+	  return fallback;
+	}
+
+	/**
+	 * Read an own option when the caller actually provided a value.
+	 * null and undefined mean "not set". An own object, including {}, is explicit.
+	 * Do not read the option with ||: a missing own property would still
+	 * resolve to a polluted Object.prototype.
+	 *
+	 * @param {Object} options
+	 * @param {String} key
+	 * @return {*}
+	 */
+	function ownProvided(options, key) {
+	  if (!Object.prototype.hasOwnProperty.call(options, key)) {
+	    return;
+	  }
+	  if (options[key] === undefined || options[key] === null) {
+	    return;
+	  }
+	  return options[key];
 	}
 
 	/**
@@ -18070,34 +18209,38 @@ function requireXss () {
 	function FilterXSS(options) {
 	  options = shallowCopyObject(options || {});
 
-	  if (options.stripIgnoreTag) {
-	    if (options.onIgnoreTag) {
+	  if (Object.prototype.hasOwnProperty.call(options, 'stripIgnoreTag') && options.stripIgnoreTag) {
+	    if (Object.prototype.hasOwnProperty.call(options, 'onIgnoreTag') && options.onIgnoreTag) {
 	      console.error(
 	        'Notes: cannot use these two options "stripIgnoreTag" and "onIgnoreTag" at the same time'
 	      );
 	    }
 	    options.onIgnoreTag = DEFAULT.onIgnoreTagStripAll;
 	  }
-	  if (options.whiteList || options.allowList) {
-	    options.whiteList = keysToLowerCase(options.whiteList || options.allowList);
-	  } else {
+	  var wl = ownProvided(options, 'whiteList');
+	  if (wl === undefined) {
+	    wl = ownProvided(options, 'allowList');
+	  }
+	  if (wl === undefined) {
 	    options.whiteList = DEFAULT.whiteList;
+	  } else {
+	    options.whiteList = keysToLowerCase(wl);
 	  }
 
-	  this.attributeWrapSign = options.singleQuotedAttributeValue === true ? "'" : DEFAULT.attributeWrapSign;
+	  this.attributeWrapSign = Object.prototype.hasOwnProperty.call(options, 'singleQuotedAttributeValue') && options.singleQuotedAttributeValue === true ? "'" : DEFAULT.attributeWrapSign;
 
-	  options.onTag = options.onTag || DEFAULT.onTag;
-	  options.onTagAttr = options.onTagAttr || DEFAULT.onTagAttr;
-	  options.onIgnoreTag = options.onIgnoreTag || DEFAULT.onIgnoreTag;
-	  options.onIgnoreTagAttr = options.onIgnoreTagAttr || DEFAULT.onIgnoreTagAttr;
-	  options.safeAttrValue = options.safeAttrValue || DEFAULT.safeAttrValue;
-	  options.escapeHtml = options.escapeHtml || DEFAULT.escapeHtml;
+	  options.onTag = ownFunction(options, 'onTag', DEFAULT.onTag);
+	  options.onTagAttr = ownFunction(options, 'onTagAttr', DEFAULT.onTagAttr);
+	  options.onIgnoreTag = ownFunction(options, 'onIgnoreTag', DEFAULT.onIgnoreTag);
+	  options.onIgnoreTagAttr = ownFunction(options, 'onIgnoreTagAttr', DEFAULT.onIgnoreTagAttr);
+	  options.safeAttrValue = ownFunction(options, 'safeAttrValue', DEFAULT.safeAttrValue);
+	  options.escapeHtml = ownFunction(options, 'escapeHtml', DEFAULT.escapeHtml);
 	  this.options = options;
 
-	  if (options.css === false) {
+	  if (Object.prototype.hasOwnProperty.call(options, 'css') && options.css === false) {
 	    this.cssFilter = false;
 	  } else {
-	    options.css = options.css || {};
+	    options.css = Object.prototype.hasOwnProperty.call(options, 'css') ? options.css : {};
 	    this.cssFilter = new FilterCSS(options.css);
 	  }
 	}
@@ -18245,16 +18388,87 @@ function requireLib () {
 		  return xss.process(html);
 		}
 
+		/**
+		 * Filter XSS and return both the sanitized HTML and a list of removed elements.
+		 * Addresses feature request: https://github.com/leizongmin/js-xss/issues/284
+		 *
+		 * @param {String} html    - dirty HTML string to sanitize
+		 * @param {Object} options - same options as filterXSS()
+		 * @return {Object} { html: String, removed: Array }
+		 *
+		 * Each item in `removed` is one of:
+		 *   { type: "tag",  tag: "script", html: "<script>",  isClosing: false }
+		 *   { type: "attr", tag: "a",      attr: "onclick",   value: "evil()" }
+		 */
+		function filterXSSWithResult(html, options) {
+		  var removed = [];
+
+		  // Copy own properties only so the caller's object is not mutated.
+		  // for...in would also copy polluted prototype fields and turn them
+		  // into own properties, which FilterXSS would then trust.
+		  var opts = {};
+		  if (options) {
+		    for (var key in options) {
+		      if (Object.prototype.hasOwnProperty.call(options, key)) {
+		        opts[key] = options[key];
+		      }
+		    }
+		  }
+
+		  // Save any hooks the user may have already provided
+		  var originalOnIgnoreTag = opts.onIgnoreTag;
+		  var originalOnIgnoreTagAttr = opts.onIgnoreTagAttr;
+
+		  // Override onIgnoreTag to record removed tags
+		  opts.onIgnoreTag = function (tag, tagHtml, tagOptions) {
+		    removed.push({
+		      type: "tag",
+		      tag: tag,
+		      html: tagHtml,
+		      isClosing: !!(tagOptions && tagOptions.isClosing),
+		    });
+		    // Still call the user's original hook if they had one
+		    if (originalOnIgnoreTag) {
+		      return originalOnIgnoreTag(tag, tagHtml, tagOptions);
+		    }
+		  };
+
+		  // Override onIgnoreTagAttr to record removed attributes
+		  opts.onIgnoreTagAttr = function (tag, name, value, isWhiteAttr) {
+		    removed.push({
+		      type: "attr",
+		      tag: tag,
+		      attr: name,
+		      value: value,
+		    });
+		    // Still call the user's original hook if they had one
+		    if (originalOnIgnoreTagAttr) {
+		      return originalOnIgnoreTagAttr(tag, name, value, isWhiteAttr);
+		    }
+		  };
+
+		  var cleanHtml = filterXSS(html, opts);
+
+		  return {
+		    html: cleanHtml,
+		    removed: removed,
+		  };
+		}
 		exports = module.exports = filterXSS;
 		exports.filterXSS = filterXSS;
+		exports.filterXSSWithResult = filterXSSWithResult;
 		exports.FilterXSS = FilterXSS;
 
 		(function () {
 		  for (var i in DEFAULT) {
-		    exports[i] = DEFAULT[i];
+		    if (Object.prototype.hasOwnProperty.call(DEFAULT, i)) {
+		      exports[i] = DEFAULT[i];
+		    }
 		  }
 		  for (var j in parser) {
-		    exports[j] = parser[j];
+		    if (Object.prototype.hasOwnProperty.call(parser, j)) {
+		      exports[j] = parser[j];
+		    }
 		  }
 		})();
 
@@ -19657,7 +19871,11 @@ class Group {
       this._addToSubgroup(item);
       this.orderSubgroups();
     }
-    if (!_includesInstanceProperty(_context23 = this.visibleItems).call(_context23, item)) {
+
+    // With clustering, the redraw that follows decides visibility: showing here
+    // renders and measures each item before it is clustered (one forced layout per item).
+    const deferToRedraw = this.itemSet.options.cluster && !item.isCluster;
+    if (!deferToRedraw && !_includesInstanceProperty(_context23 = this.visibleItems).call(_context23, item)) {
       const range = this.itemSet.body.range; // TODO: not nice accessing the range like this
       this._checkIfVisible(item, this.visibleItems, range);
     }
@@ -26833,12 +27051,13 @@ class TimeStep {
 
   /**
    * get class name
+   * @param {Date|Moment} [date=this.current] date used to calculate classes
    * @return {string} class name
    */
-  getClassName() {
+  getClassName(date) {
     var _context;
     const _moment = this.moment;
-    const m = this.moment(this.current);
+    const m = this.moment(date !== null && date !== void 0 ? date : this.current);
     const current = m.locale ? m.locale("en") : m.lang("en"); // old versions of moment have .lang() function
     const step = this.step;
     const classNames = [];
@@ -26913,6 +27132,7 @@ class TimeStep {
         classNames.push(_concatInstanceProperty(_context = "vis-h".concat(current.hours())).call(_context, this.step == 4 ? "-h" + (current.hours() + 4) : ""));
         classNames.push(today(current));
         classNames.push(even(current.hours()));
+        classNames.push("vis-".concat(current.format("dddd").toLowerCase()));
         break;
       case "weekday":
         classNames.push("vis-".concat(current.format("dddd").toLowerCase()));
@@ -27600,7 +27820,7 @@ class ItemSet extends Component {
     this.hammer.on("panend", _bindInstanceProperty(_context5 = this._onDragEnd).call(_context5, this));
     this.hammer.get("pan").set({
       threshold: 5,
-      direction: modifiedHammer.ALL
+      direction: modifiedHammer.DIRECTION_ALL
     });
     // delay addition on item click for trackpads...
     this.hammer.get("press").set({
@@ -31000,7 +31220,7 @@ LineGraph.prototype._updateYAxis = function (groupIds, groupRanges) {
     }
 
     // if there are items:
-    for (i = 0; i < groupIds.length; i++) {
+    for (let i = 0; i < groupIds.length; i++) {
       if (!Object.prototype.hasOwnProperty.call(groupRanges, groupIds[i]) || groupRanges[groupIds[i]].ignore === true) continue;
       minVal = groupRanges[groupIds[i]].min;
       maxVal = groupRanges[groupIds[i]].max;
@@ -31046,7 +31266,7 @@ LineGraph.prototype._updateYAxis = function (groupIds, groupRanges) {
 
   // clean the accumulated lists
   var tempGroups = ["__barStackLeft", "__barStackRight", "__lineStackLeft", "__lineStackRight"];
-  for (i = 0; i < tempGroups.length; i++) {
+  for (let i = 0; i < tempGroups.length; i++) {
     if (_indexOfInstanceProperty(groupIds).call(groupIds, tempGroups[i]) != -1) {
       _spliceInstanceProperty(groupIds).call(groupIds, _indexOfInstanceProperty(groupIds).call(groupIds, tempGroups[i]), 1);
     }
@@ -31119,6 +31339,104 @@ LineGraph.prototype._convertYcoordinates = function (datapoints, group) {
   }
   group.setZeroPosition(Math.min(svgHeight, axis.convertValue(0)));
 };
+
+var es_string_startsWith = {};
+
+var hasRequiredEs_string_startsWith;
+
+function requireEs_string_startsWith () {
+	if (hasRequiredEs_string_startsWith) return es_string_startsWith;
+	hasRequiredEs_string_startsWith = 1;
+	var $ = /*@__PURE__*/ require_export();
+	var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThisClause();
+	var getOwnPropertyDescriptor = /*@__PURE__*/ requireObjectGetOwnPropertyDescriptor().f;
+	var toLength = /*@__PURE__*/ requireToLength();
+	var toString = /*@__PURE__*/ requireToString();
+	var notARegExp = /*@__PURE__*/ requireNotARegexp();
+	var requireObjectCoercible = /*@__PURE__*/ requireRequireObjectCoercible();
+	var correctIsRegExpLogic = /*@__PURE__*/ requireCorrectIsRegexpLogic();
+	var IS_PURE = /*@__PURE__*/ requireIsPure();
+
+	var stringSlice = uncurryThis(''.slice);
+	var min = Math.min;
+
+	var CORRECT_IS_REGEXP_LOGIC = correctIsRegExpLogic('startsWith');
+	// https://github.com/zloirock/core-js/pull/702
+	var MDN_POLYFILL_BUG = !IS_PURE && !CORRECT_IS_REGEXP_LOGIC && !!function () {
+	  var descriptor = getOwnPropertyDescriptor(String.prototype, 'startsWith');
+	  return descriptor && !descriptor.writable;
+	}();
+
+	// `String.prototype.startsWith` method
+	// https://tc39.es/ecma262/#sec-string.prototype.startswith
+	$({ target: 'String', proto: true, forced: !MDN_POLYFILL_BUG && !CORRECT_IS_REGEXP_LOGIC }, {
+	  startsWith: function startsWith(searchString /* , position = 0 */) {
+	    var that = toString(requireObjectCoercible(this));
+	    notARegExp(searchString);
+	    var search = toString(searchString);
+	    var index = toLength(min(arguments.length > 1 ? arguments[1] : undefined, that.length));
+	    return stringSlice(that, index, index + search.length) === search;
+	  }
+	});
+	return es_string_startsWith;
+}
+
+var startsWith$3;
+var hasRequiredStartsWith$3;
+
+function requireStartsWith$3 () {
+	if (hasRequiredStartsWith$3) return startsWith$3;
+	hasRequiredStartsWith$3 = 1;
+	requireEs_string_startsWith();
+	var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
+
+	startsWith$3 = getBuiltInPrototypeMethod('String', 'startsWith');
+	return startsWith$3;
+}
+
+var startsWith$2;
+var hasRequiredStartsWith$2;
+
+function requireStartsWith$2 () {
+	if (hasRequiredStartsWith$2) return startsWith$2;
+	hasRequiredStartsWith$2 = 1;
+	var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
+	var method = /*@__PURE__*/ requireStartsWith$3();
+
+	var StringPrototype = String.prototype;
+
+	startsWith$2 = function (it) {
+	  var own = it.startsWith;
+	  return typeof it == 'string' || it === StringPrototype
+	    || (isPrototypeOf(StringPrototype, it) && own === StringPrototype.startsWith) ? method : own;
+	};
+	return startsWith$2;
+}
+
+var startsWith$1;
+var hasRequiredStartsWith$1;
+
+function requireStartsWith$1 () {
+	if (hasRequiredStartsWith$1) return startsWith$1;
+	hasRequiredStartsWith$1 = 1;
+	var parent = /*@__PURE__*/ requireStartsWith$2();
+
+	startsWith$1 = parent;
+	return startsWith$1;
+}
+
+var startsWith;
+var hasRequiredStartsWith;
+
+function requireStartsWith () {
+	if (hasRequiredStartsWith) return startsWith;
+	hasRequiredStartsWith = 1;
+	startsWith = /*@__PURE__*/ requireStartsWith$1();
+	return startsWith;
+}
+
+var startsWithExports = requireStartsWith();
+var _startsWithInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(startsWithExports);
 
 /** A horizontal time axis */
 class TimeAxis extends Component {
@@ -31330,6 +31648,7 @@ class TimeAxis extends Component {
     let count = 0;
     const MAX = 1000;
     let className;
+    let leftClassName;
     step.start();
     next = step.getCurrent();
     xNext = this.body.util.toScreen(next);
@@ -31344,6 +31663,9 @@ class TimeAxis extends Component {
       xNext = this.body.util.toScreen(next);
       prevWidth = width;
       width = xNext - x;
+      if (leftClassName == undefined && xNext > 0) {
+        leftClassName = className;
+      }
       switch (step.scale) {
         case "week":
           showMinorGrid = true;
@@ -31388,7 +31710,10 @@ class TimeAxis extends Component {
       const leftText = step.getLabelMajor(leftTime);
       const widthText = leftText.length * (this.props.majorCharWidth || 10) + 10;
       if (xFirstMajorLabel == undefined || widthText < xFirstMajorLabel) {
-        this._repaintMajorText(0, leftText, orientation, className);
+        var _context, _context2;
+        const dateClassName = step.getClassName(leftTime);
+        const groupedClassNames = _filterInstanceProperty(_context = (leftClassName || className).split(" ")).call(_context, name => _startsWithInstanceProperty(name).call(name, "vis-h") || name === "vis-even" || name === "vis-odd");
+        this._repaintMajorText(0, leftText, orientation, [..._filterInstanceProperty(_context2 = dateClassName.split(" ")).call(_context2, name => !_startsWithInstanceProperty(name).call(name, "vis-h") && name !== "vis-even" && name !== "vis-odd"), ...groupedClassNames].join(" "));
       }
     }
 
@@ -31469,10 +31794,10 @@ class TimeAxis extends Component {
    * @private
    */
   _setXY(label, x, y) {
-    var _context;
+    var _context3;
     // If rtl is true, inverse x.
     const directionX = this.options.rtl ? x * -1 : x;
-    label.style.transform = _concatInstanceProperty(_context = "translate(".concat(directionX, "px, ")).call(_context, y, "px)");
+    label.style.transform = _concatInstanceProperty(_context3 = "translate(".concat(directionX, "px, ")).call(_context3, y, "px)");
   }
 
   /**
@@ -31485,7 +31810,7 @@ class TimeAxis extends Component {
    * @private
    */
   _repaintMinorLine(left, width, orientation, className) {
-    var _context2;
+    var _context4;
     // reuse redundant line
     let line = this.dom.redundant.lines.shift();
     if (!line) {
@@ -31500,7 +31825,7 @@ class TimeAxis extends Component {
     let y = orientation == "top" ? props.majorLabelHeight : this.body.domProps.top.height;
     let x = left - props.minorLineWidth / 2;
     this._setXY(line, x, y);
-    line.className = _concatInstanceProperty(_context2 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-minor ")).call(_context2, className);
+    line.className = _concatInstanceProperty(_context4 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-minor ")).call(_context4, className);
     return line;
   }
 
@@ -31514,7 +31839,7 @@ class TimeAxis extends Component {
    * @private
    */
   _repaintMajorLine(left, width, orientation, className) {
-    var _context3;
+    var _context5;
     // reuse redundant line
     let line = this.dom.redundant.lines.shift();
     if (!line) {
@@ -31529,7 +31854,7 @@ class TimeAxis extends Component {
     let y = orientation == "top" ? 0 : this.body.domProps.top.height;
     let x = left - props.majorLineWidth / 2;
     this._setXY(line, x, y);
-    line.className = _concatInstanceProperty(_context3 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-major ")).call(_context3, className);
+    line.className = _concatInstanceProperty(_context5 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-major ")).call(_context5, className);
     return line;
   }
 

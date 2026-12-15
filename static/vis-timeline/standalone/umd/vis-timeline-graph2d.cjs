@@ -4,8 +4,8 @@
  *
  * Create a fully customizable, interactive timeline with items and ranges.
  *
- * @version 8.5.4
- * @date    2026-08-12T15:55:41.709Z
+ * @version 8.6.0
+ * @date    2026-12-06T15:45:59.635Z
  *
  * @copyright (c) 2011-2017 Almende B.V, http://almende.com
  * @copyright (c) 2017-2019 visjs contributors, https://github.com/visjs
@@ -161,6 +161,7 @@
 			            nullInput: false,
 			            invalidEra: null,
 			            invalidMonth: null,
+			            invalidOffset: null,
 			            invalidFormat: false,
 			            userInvalidated: false,
 			            iso: false,
@@ -198,7 +199,7 @@
 			        };
 			    }
 
-			    function isValid(m) {
+			    function isValid$2(m) {
 			        var flags = null,
 			            parsedParts = false,
 			            isNowValid = m._d && !isNaN(m._d.getTime());
@@ -212,6 +213,7 @@
 			                !flags.empty &&
 			                !flags.invalidEra &&
 			                !flags.invalidMonth &&
+			                !flags.invalidOffset &&
 			                !flags.invalidWeekday &&
 			                !flags.weekdayMismatch &&
 			                !flags.nullInput &&
@@ -234,7 +236,7 @@
 			        return m._isValid;
 			    }
 
-			    function createInvalid(flags) {
+			    function createInvalid$1(flags) {
 			        var m = createUTC(NaN);
 			        if (flags != null) {
 			            extend(getParsingFlags(m), flags);
@@ -380,7 +382,7 @@
 			            hooks.deprecationHandler(name, msg);
 			        }
 			        if (!deprecations[name]) {
-			            warn(msg);
+			            warn(msg + '\n' + new Error().stack);
 			            deprecations[name] = true;
 			        }
 			    }
@@ -393,285 +395,6 @@
 			            (typeof Function !== 'undefined' && input instanceof Function) ||
 			            Object.prototype.toString.call(input) === '[object Function]'
 			        );
-			    }
-
-			    function set(config) {
-			        var prop, i;
-			        for (i in config) {
-			            if (hasOwnProp(config, i)) {
-			                prop = config[i];
-			                if (isFunction(prop)) {
-			                    this[i] = prop;
-			                } else {
-			                    this['_' + i] = prop;
-			                }
-			            }
-			        }
-			        this._config = config;
-			        // Lenient ordinal parsing accepts just a number in addition to
-			        // number + (possibly) stuff coming from _dayOfMonthOrdinalParse.
-			        // TODO: Remove "ordinalParse" fallback in next major release.
-			        this._dayOfMonthOrdinalParseLenient = new RegExp(
-			            (this._dayOfMonthOrdinalParse.source || this._ordinalParse.source) +
-			                '|' +
-			                /\d{1,2}/.source
-			        );
-			    }
-
-			    function mergeConfigs(parentConfig, childConfig) {
-			        var res = extend({}, parentConfig),
-			            prop;
-			        for (prop in childConfig) {
-			            if (hasOwnProp(childConfig, prop)) {
-			                if (isObject(parentConfig[prop]) && isObject(childConfig[prop])) {
-			                    res[prop] = {};
-			                    extend(res[prop], parentConfig[prop]);
-			                    extend(res[prop], childConfig[prop]);
-			                } else if (childConfig[prop] != null) {
-			                    res[prop] = childConfig[prop];
-			                } else {
-			                    delete res[prop];
-			                }
-			            }
-			        }
-			        for (prop in parentConfig) {
-			            if (
-			                hasOwnProp(parentConfig, prop) &&
-			                !hasOwnProp(childConfig, prop) &&
-			                isObject(parentConfig[prop])
-			            ) {
-			                // make sure changes to properties don't modify parent config
-			                res[prop] = extend({}, res[prop]);
-			            }
-			        }
-			        return res;
-			    }
-
-			    function Locale(config) {
-			        if (config != null) {
-			            this.set(config);
-			        }
-			    }
-
-			    var keys;
-
-			    if (Object.keys) {
-			        keys = Object.keys;
-			    } else {
-			        keys = function (obj) {
-			            var i,
-			                res = [];
-			            for (i in obj) {
-			                if (hasOwnProp(obj, i)) {
-			                    res.push(i);
-			                }
-			            }
-			            return res;
-			        };
-			    }
-
-			    var defaultCalendar = {
-			        sameDay: '[Today at] LT',
-			        nextDay: '[Tomorrow at] LT',
-			        nextWeek: 'dddd [at] LT',
-			        lastDay: '[Yesterday at] LT',
-			        lastWeek: '[Last] dddd [at] LT',
-			        sameElse: 'L',
-			    };
-
-			    function calendar(key, mom, now) {
-			        var output = this._calendar[key] || this._calendar['sameElse'];
-			        return isFunction(output) ? output.call(mom, now) : output;
-			    }
-
-			    function zeroFill(number, targetLength, forceSign) {
-			        var absNumber = '' + Math.abs(number),
-			            zerosToFill = targetLength - absNumber.length,
-			            sign = number >= 0;
-			        return (
-			            (sign ? (forceSign ? '+' : '') : '-') +
-			            Math.pow(10, Math.max(0, zerosToFill)).toString().substr(1) +
-			            absNumber
-			        );
-			    }
-
-			    var formattingTokens =
-			            /(\[[^\[]*\])|(\\)?([Hh]mm(ss)?|Mo|MM?M?M?|Do|DDDo|DD?D?D?|ddd?d?|do?|w[o|w]?|W[o|W]?|Qo?|N{1,5}|YYYYYY|YYYYY|YYYY|YY|y{2,4}|yo?|gg(ggg?)?|GG(GGG?)?|e|E|a|A|hh?|HH?|kk?|mm?|ss?|S{1,9}|x|X|zz?|ZZ?|.)/g,
-			        localFormattingTokens = /(\[[^\[]*\])|(\\)?(LTS|LT|LL?L?L?|l{1,4})/g,
-			        formatFunctions = {},
-			        formatTokenFunctions = {};
-
-			    // token:    'M'
-			    // padded:   ['MM', 2]
-			    // ordinal:  'Mo'
-			    // callback: function () { this.month() + 1 }
-			    function addFormatToken(token, padded, ordinal, callback) {
-			        var func = callback;
-			        if (typeof callback === 'string') {
-			            func = function () {
-			                return this[callback]();
-			            };
-			        }
-			        if (token) {
-			            formatTokenFunctions[token] = func;
-			        }
-			        if (padded) {
-			            formatTokenFunctions[padded[0]] = function () {
-			                return zeroFill(func.apply(this, arguments), padded[1], padded[2]);
-			            };
-			        }
-			        if (ordinal) {
-			            formatTokenFunctions[ordinal] = function () {
-			                return this.localeData().ordinal(
-			                    func.apply(this, arguments),
-			                    token
-			                );
-			            };
-			        }
-			    }
-
-			    function removeFormattingTokens(input) {
-			        if (input.match(/\[[\s\S]/)) {
-			            return input.replace(/^\[|\]$/g, '');
-			        }
-			        return input.replace(/\\/g, '');
-			    }
-
-			    function makeFormatFunction(format) {
-			        var array = format.match(formattingTokens),
-			            i,
-			            length;
-
-			        for (i = 0, length = array.length; i < length; i++) {
-			            if (formatTokenFunctions[array[i]]) {
-			                array[i] = formatTokenFunctions[array[i]];
-			            } else {
-			                array[i] = removeFormattingTokens(array[i]);
-			            }
-			        }
-
-			        return function (mom) {
-			            var output = '',
-			                i;
-			            for (i = 0; i < length; i++) {
-			                output += isFunction(array[i])
-			                    ? array[i].call(mom, format)
-			                    : array[i];
-			            }
-			            return output;
-			        };
-			    }
-
-			    // format date using native date object
-			    function formatMoment(m, format) {
-			        if (!m.isValid()) {
-			            return m.localeData().invalidDate();
-			        }
-
-			        format = expandFormat(format, m.localeData());
-			        formatFunctions[format] =
-			            formatFunctions[format] || makeFormatFunction(format);
-
-			        return formatFunctions[format](m);
-			    }
-
-			    function expandFormat(format, locale) {
-			        var i = 5;
-
-			        function replaceLongDateFormatTokens(input) {
-			            return locale.longDateFormat(input) || input;
-			        }
-
-			        localFormattingTokens.lastIndex = 0;
-			        while (i >= 0 && localFormattingTokens.test(format)) {
-			            format = format.replace(
-			                localFormattingTokens,
-			                replaceLongDateFormatTokens
-			            );
-			            localFormattingTokens.lastIndex = 0;
-			            i -= 1;
-			        }
-
-			        return format;
-			    }
-
-			    var defaultLongDateFormat = {
-			        LTS: 'h:mm:ss A',
-			        LT: 'h:mm A',
-			        L: 'MM/DD/YYYY',
-			        LL: 'MMMM D, YYYY',
-			        LLL: 'MMMM D, YYYY h:mm A',
-			        LLLL: 'dddd, MMMM D, YYYY h:mm A',
-			    };
-
-			    function longDateFormat(key) {
-			        var format = this._longDateFormat[key],
-			            formatUpper = this._longDateFormat[key.toUpperCase()];
-
-			        if (format || !formatUpper) {
-			            return format;
-			        }
-
-			        this._longDateFormat[key] = formatUpper
-			            .match(formattingTokens)
-			            .map(function (tok) {
-			                if (
-			                    tok === 'MMMM' ||
-			                    tok === 'MM' ||
-			                    tok === 'DD' ||
-			                    tok === 'dddd'
-			                ) {
-			                    return tok.slice(1);
-			                }
-			                return tok;
-			            })
-			            .join('');
-
-			        return this._longDateFormat[key];
-			    }
-
-			    var defaultInvalidDate = 'Invalid date';
-
-			    function invalidDate() {
-			        return this._invalidDate;
-			    }
-
-			    var defaultOrdinal = '%d',
-			        defaultDayOfMonthOrdinalParse = /\d{1,2}/;
-
-			    function ordinal(number) {
-			        return this._ordinal.replace('%d', number);
-			    }
-
-			    var defaultRelativeTime = {
-			        future: 'in %s',
-			        past: '%s ago',
-			        s: 'a few seconds',
-			        ss: '%d seconds',
-			        m: 'a minute',
-			        mm: '%d minutes',
-			        h: 'an hour',
-			        hh: '%d hours',
-			        d: 'a day',
-			        dd: '%d days',
-			        w: 'a week',
-			        ww: '%d weeks',
-			        M: 'a month',
-			        MM: '%d months',
-			        y: 'a year',
-			        yy: '%d years',
-			    };
-
-			    function relativeTime(number, withoutSuffix, string, isFuture) {
-			        var output = this._relativeTime[string];
-			        return isFunction(output)
-			            ? output(number, withoutSuffix, string, isFuture)
-			            : output.replace(/%d/i, number);
-			    }
-
-			    function pastFuture(diff, output) {
-			        var format = this._relativeTime[diff > 0 ? 'future' : 'past'];
-			        return isFunction(format) ? format(output) : format.replace(/%s/i, output);
 			    }
 
 			    var aliases = {
@@ -779,6 +502,119 @@
 			            return a.priority - b.priority;
 			        });
 			        return units;
+			    }
+
+			    function zeroFill(number, targetLength, forceSign) {
+			        var absNumber = '' + Math.abs(number),
+			            zerosToFill = targetLength - absNumber.length,
+			            sign = number >= 0;
+			        return (
+			            (sign ? (forceSign ? '+' : '') : '-') +
+			            Math.pow(10, Math.max(0, zerosToFill)).toString().substr(1) +
+			            absNumber
+			        );
+			    }
+
+			    var formattingTokens =
+			            /(\[[^\[]*\])|(\\e)|(\\)?(eHHmm|[Hh]mm(ss)?|Mo|MM?M?M?|Do|DDDo|DD?D?D?|ddd?d?|do?|w[o|w]?|W[o|W]?|Qo?|N{1,5}|YYYYYY|YYYYY|YYYY|YY|y{2,4}|yo?|gg(ggg?)?|GG(GGG?)?|e|E|a|A|hh?|HH?|kk?|mm?|ss?|S{1,9}|x|X|zz?|ZZ?|.)/g,
+			        localFormattingTokens = /(\[[^\[]*\])|(\\)?(LTS|LT|LL?L?L?|l{1,4})/g,
+			        formatFunctions = {},
+			        formatTokenFunctions = {};
+
+			    // token:    'M'
+			    // padded:   ['MM', 2]
+			    // ordinal:  'Mo'
+			    // callback: function () { this.month() + 1 }
+			    function addFormatToken(token, padded, ordinal, callback) {
+			        var func = callback;
+			        if (typeof callback === 'string') {
+			            func = function () {
+			                return this[callback]();
+			            };
+			        }
+			        if (token) {
+			            formatTokenFunctions[token] = func;
+			        }
+			        if (padded) {
+			            formatTokenFunctions[padded[0]] = function () {
+			                return zeroFill(func.apply(this, arguments), padded[1], padded[2]);
+			            };
+			        }
+			        if (ordinal) {
+			            formatTokenFunctions[ordinal] = function () {
+			                return this.localeData().ordinal(
+			                    func.apply(this, arguments),
+			                    token
+			                );
+			            };
+			        }
+			    }
+
+			    function removeFormattingTokens(input) {
+			        if (input.match(/\[[\s\S]/)) {
+			            return input.replace(/^\[|\]$/g, '');
+			        }
+			        return input.replace(/\\/g, '');
+			    }
+
+			    function makeFormatFunction(format) {
+			        var array = format.match(formattingTokens),
+			            i,
+			            length;
+
+			        for (i = 0, length = array.length; i < length; i++) {
+			            if (formatTokenFunctions[array[i]]) {
+			                array[i] = formatTokenFunctions[array[i]];
+			            } else {
+			                array[i] = removeFormattingTokens(array[i]);
+			            }
+			        }
+
+			        return function (mom) {
+			            var output = '',
+			                i;
+			            for (i = 0; i < length; i++) {
+			                output += isFunction(array[i])
+			                    ? array[i].call(mom, format)
+			                    : array[i];
+			            }
+			            return output;
+			        };
+			    }
+
+			    // format date using native date object
+			    function formatMoment(m, format) {
+			        if (!m.isValid()) {
+			            return m.localeData().invalidDate();
+			        }
+
+			        format = expandFormat(format, m.localeData());
+			        var cacheKey = '$' + format;
+			        if (!hasOwnProp(formatFunctions, cacheKey)) {
+			            formatFunctions[cacheKey] = makeFormatFunction(format);
+			        }
+
+			        return formatFunctions[cacheKey](m);
+			    }
+
+			    function expandFormat(format, locale) {
+			        var i = 5;
+
+			        function replaceLongDateFormatTokens(input) {
+			            return locale.longDateFormat(input) || input;
+			        }
+
+			        localFormattingTokens.lastIndex = 0;
+			        while (i >= 0 && localFormattingTokens.test(format)) {
+			            format = format.replace(
+			                localFormattingTokens,
+			                replaceLongDateFormatTokens
+			            );
+			            localFormattingTokens.lastIndex = 0;
+			            i -= 1;
+			        }
+
+			        return format;
 			    }
 
 			    var match1 = /\d/, //       0 - 9
@@ -970,12 +806,12 @@
 			                hooks.updateOffset(this, keepTime);
 			                return this;
 			            } else {
-			                return get(this, unit);
+			                return get$2(this, unit);
 			            }
 			        };
 			    }
 
-			    function get(mom, unit) {
+			    function get$2(mom, unit) {
 			        if (!mom.isValid()) {
 			            return NaN;
 			        }
@@ -1075,7 +911,7 @@
 			        return this;
 			    }
 
-			    function mod(n, x) {
+			    function mod$1(n, x) {
 			        return ((n % x) + x) % x;
 			    }
 
@@ -1100,7 +936,7 @@
 			        if (isNaN(year) || isNaN(month)) {
 			            return NaN;
 			        }
-			        var modMonth = mod(month, 12);
+			        var modMonth = mod$1(month, 12);
 			        year += (month - modMonth) / 12;
 			        return modMonth === 1
 			            ? isLeapYear(year)
@@ -1158,7 +994,26 @@
 			            'Jan_Feb_Mar_Apr_May_Jun_Jul_Aug_Sep_Oct_Nov_Dec'.split('_'),
 			        MONTHS_IN_FORMAT = /D[oD]?(\[[^\[\]]*\]|\s)+MMMM?/,
 			        defaultMonthsShortRegex = matchWord,
-			        defaultMonthsRegex = matchWord;
+			        defaultMonthsRegex = matchWord,
+			        monthsParseProperties = [
+			            'monthsParse',
+			            'longMonthsParse',
+			            'shortMonthsParse',
+			            'monthsRegex',
+			            'monthsShortRegex',
+			            'monthsStrictRegex',
+			            'monthsShortStrictRegex',
+			        ];
+
+			    function clearMonthsParseCache(locale, config) {
+			        var i, prop;
+			        for (i = 0; i < monthsParseProperties.length; i++) {
+			            prop = monthsParseProperties[i];
+			            if (!hasOwnProp(config, prop)) {
+			                delete locale['_' + prop];
+			            }
+			        }
+			    }
 
 			    function localeMonths(m, format) {
 			        if (!m) {
@@ -1188,7 +1043,7 @@
 			              ][m.month()];
 			    }
 
-			    function handleStrictParse(monthName, format, strict) {
+			    function handleStrictParse$1(monthName, format, strict) {
 			        var i,
 			            ii,
 			            mom,
@@ -1239,7 +1094,7 @@
 			        var i, mom, regex;
 
 			        if (this._monthsParseExact) {
-			            return handleStrictParse.call(this, monthName, format, strict);
+			            return handleStrictParse$1.call(this, monthName, format, strict);
 			        }
 
 			        if (!this._monthsParse) {
@@ -1324,7 +1179,7 @@
 			            hooks.updateOffset(this, true);
 			            return this;
 			        } else {
-			            return get(this, 'Month');
+			            return get$2(this, 'Month');
 			        }
 			    }
 
@@ -1412,158 +1267,6 @@
 			        );
 			    }
 
-			    function createDate(y, m, d, h, M, s, ms) {
-			        // can't just apply() to create a date:
-			        // https://stackoverflow.com/q/181348
-			        var date;
-			        // the date constructor remaps years 0-99 to 1900-1999
-			        if (y < 100 && y >= 0) {
-			            // preserve leap years using a full 400 year cycle, then reset
-			            date = new Date(y + 400, m, d, h, M, s, ms);
-			            if (isFinite(date.getFullYear())) {
-			                date.setFullYear(y);
-			            }
-			        } else {
-			            date = new Date(y, m, d, h, M, s, ms);
-			        }
-
-			        return date;
-			    }
-
-			    function createUTCDate(y) {
-			        var date, args;
-			        // the Date.UTC function remaps years 0-99 to 1900-1999
-			        if (y < 100 && y >= 0) {
-			            args = Array.prototype.slice.call(arguments);
-			            // preserve leap years using a full 400 year cycle, then reset
-			            args[0] = y + 400;
-			            date = new Date(Date.UTC.apply(null, args));
-			            if (isFinite(date.getUTCFullYear())) {
-			                date.setUTCFullYear(y);
-			            }
-			        } else {
-			            date = new Date(Date.UTC.apply(null, arguments));
-			        }
-
-			        return date;
-			    }
-
-			    // start-of-first-week - start-of-year
-			    function firstWeekOffset(year, dow, doy) {
-			        var // first-week day -- which january is always in the first week (4 for iso, 1 for other)
-			            fwd = 7 + dow - doy,
-			            // first-week day local weekday -- which local weekday is fwd
-			            fwdlw = (7 + createUTCDate(year, 0, fwd).getUTCDay() - dow) % 7;
-
-			        return -fwdlw + fwd - 1;
-			    }
-
-			    // https://en.wikipedia.org/wiki/ISO_week_date#Calculating_a_date_given_the_year.2C_week_number_and_weekday
-			    function dayOfYearFromWeeks(year, week, weekday, dow, doy) {
-			        var localWeekday = (7 + weekday - dow) % 7,
-			            weekOffset = firstWeekOffset(year, dow, doy),
-			            dayOfYear = 1 + 7 * (week - 1) + localWeekday + weekOffset,
-			            resYear,
-			            resDayOfYear;
-
-			        if (dayOfYear <= 0) {
-			            resYear = year - 1;
-			            resDayOfYear = daysInYear(resYear) + dayOfYear;
-			        } else if (dayOfYear > daysInYear(year)) {
-			            resYear = year + 1;
-			            resDayOfYear = dayOfYear - daysInYear(year);
-			        } else {
-			            resYear = year;
-			            resDayOfYear = dayOfYear;
-			        }
-
-			        return {
-			            year: resYear,
-			            dayOfYear: resDayOfYear,
-			        };
-			    }
-
-			    function weekOfYear(mom, dow, doy) {
-			        var weekOffset = firstWeekOffset(mom.year(), dow, doy),
-			            week = Math.floor((mom.dayOfYear() - weekOffset - 1) / 7) + 1,
-			            resWeek,
-			            resYear;
-
-			        if (week < 1) {
-			            resYear = mom.year() - 1;
-			            resWeek = week + weeksInYear(resYear, dow, doy);
-			        } else if (week > weeksInYear(mom.year(), dow, doy)) {
-			            resWeek = week - weeksInYear(mom.year(), dow, doy);
-			            resYear = mom.year() + 1;
-			        } else {
-			            resYear = mom.year();
-			            resWeek = week;
-			        }
-
-			        return {
-			            week: resWeek,
-			            year: resYear,
-			        };
-			    }
-
-			    function weeksInYear(year, dow, doy) {
-			        var weekOffset = firstWeekOffset(year, dow, doy),
-			            weekOffsetNext = firstWeekOffset(year + 1, dow, doy);
-			        return (daysInYear(year) - weekOffset + weekOffsetNext) / 7;
-			    }
-
-			    // FORMATTING
-
-			    addFormatToken('w', ['ww', 2], 'wo', 'week');
-			    addFormatToken('W', ['WW', 2], 'Wo', 'isoWeek');
-
-			    // PARSING
-
-			    addRegexToken('w', match1to2, match1to2NoLeadingZero);
-			    addRegexToken('ww', match1to2, match2);
-			    addRegexToken('W', match1to2, match1to2NoLeadingZero);
-			    addRegexToken('WW', match1to2, match2);
-
-			    addWeekParseToken(
-			        ['w', 'ww', 'W', 'WW'],
-			        function (input, week, config, token) {
-			            week[token.substr(0, 1)] = toInt(input);
-			        }
-			    );
-
-			    // HELPERS
-
-			    // LOCALES
-
-			    function localeWeek(mom) {
-			        return weekOfYear(mom, this._week.dow, this._week.doy).week;
-			    }
-
-			    var defaultLocaleWeek = {
-			        dow: 0, // Sunday is the first day of the week.
-			        doy: 6, // The week that contains Jan 6th is the first week of the year.
-			    };
-
-			    function localeFirstDayOfWeek() {
-			        return this._week.dow;
-			    }
-
-			    function localeFirstDayOfYear() {
-			        return this._week.doy;
-			    }
-
-			    // MOMENTS
-
-			    function getSetWeek(input) {
-			        var week = this.localeData().week(this);
-			        return input == null ? week : this.add((input - week) * 7, 'd');
-			    }
-
-			    function getSetISOWeek(input) {
-			        var week = weekOfYear(this, 1, 4).week;
-			        return input == null ? week : this.add((input - week) * 7, 'd');
-			    }
-
 			    // FORMATTING
 
 			    addFormatToken('d', 0, 'do', 'day');
@@ -1582,12 +1285,21 @@
 
 			    addFormatToken('e', 0, 0, 'weekday');
 			    addFormatToken('E', 0, 0, 'isoWeekday');
+			    addFormatToken('eHHmm', 0, 0, function () {
+			        return (
+			            '' +
+			            this.weekday() +
+			            zeroFill(this.hours(), 2) +
+			            zeroFill(this.minutes(), 2)
+			        );
+			    });
 
 			    // PARSING
 
 			    addRegexToken('d', match1to2);
 			    addRegexToken('e', match1to2);
 			    addRegexToken('E', match1to2);
+			    addRegexToken('eHHmm', match5to6);
 			    addRegexToken('dd', function (isStrict, locale) {
 			        return locale.weekdaysMinRegex(isStrict);
 			    });
@@ -1610,6 +1322,14 @@
 
 			    addWeekParseToken(['d', 'e', 'E'], function (input, week, config, token) {
 			        week[token] = toInt(input);
+			    });
+
+			    addWeekParseToken('eHHmm', function (input, week, config) {
+			        var weekdayEnd = input.length - 4;
+
+			        week.e = toInt(input.substr(0, weekdayEnd));
+			        config._a[HOUR] = toInt(input.substr(weekdayEnd, 2));
+			        config._a[MINUTE] = toInt(input.substr(weekdayEnd + 2));
 			    });
 
 			    // HELPERS
@@ -1649,7 +1369,29 @@
 			        defaultLocaleWeekdaysMin = 'Su_Mo_Tu_We_Th_Fr_Sa'.split('_'),
 			        defaultWeekdaysRegex = matchWord,
 			        defaultWeekdaysShortRegex = matchWord,
-			        defaultWeekdaysMinRegex = matchWord;
+			        defaultWeekdaysMinRegex = matchWord,
+			        weekdaysParseProperties = [
+			            'weekdaysParse',
+			            'fullWeekdaysParse',
+			            'shortWeekdaysParse',
+			            'minWeekdaysParse',
+			            'weekdaysRegex',
+			            'weekdaysShortRegex',
+			            'weekdaysMinRegex',
+			            'weekdaysStrictRegex',
+			            'weekdaysShortStrictRegex',
+			            'weekdaysMinStrictRegex',
+			        ];
+
+			    function clearWeekdaysParseCache(locale, config) {
+			        var i, prop;
+			        for (i = 0; i < weekdaysParseProperties.length; i++) {
+			            prop = weekdaysParseProperties[i];
+			            if (!hasOwnProp(config, prop)) {
+			                delete locale['_' + prop];
+			            }
+			        }
+			    }
 
 			    function localeWeekdays(m, format) {
 			        var weekdays = isArray(this._weekdays)
@@ -1682,7 +1424,7 @@
 			              : this._weekdaysMin;
 			    }
 
-			    function handleStrictParse$1(weekdayName, format, strict) {
+			    function handleStrictParse(weekdayName, format, strict) {
 			        var i,
 			            ii,
 			            mom,
@@ -1759,7 +1501,7 @@
 			        var i, mom, regex;
 
 			        if (this._weekdaysParseExact) {
-			            return handleStrictParse$1.call(this, weekdayName, format, strict);
+			            return handleStrictParse.call(this, weekdayName, format, strict);
 			        }
 
 			        if (!this._weekdaysParse) {
@@ -1829,7 +1571,7 @@
 			            return input != null ? this : NaN;
 			        }
 
-			        var day = get(this, 'Day');
+			        var day = get$2(this, 'Day');
 			        if (input != null) {
 			            input = parseWeekday(input, this.localeData());
 			            return this.add(input - day, 'd');
@@ -1973,6 +1715,381 @@
 			            '^(' + minPieces.join('|') + ')',
 			            'i'
 			        );
+			    }
+
+			    function set(config) {
+			        var prop, i;
+			        clearMonthsParseCache(this, config);
+			        clearWeekdaysParseCache(this, config);
+			        for (i in config) {
+			            if (hasOwnProp(config, i)) {
+			                prop = config[i];
+			                if (isFunction(prop)) {
+			                    this[i] = prop;
+			                } else {
+			                    this['_' + i] = prop;
+			                }
+			            }
+			        }
+			        this._config = config;
+			        // Lenient ordinal parsing accepts just a number in addition to
+			        // number + (possibly) stuff coming from _dayOfMonthOrdinalParse.
+			        // TODO: Remove "ordinalParse" fallback in next major release.
+			        this._dayOfMonthOrdinalParseLenient = new RegExp(
+			            (this._dayOfMonthOrdinalParse.source || this._ordinalParse.source) +
+			                '|' +
+			                /\d{1,2}/.source
+			        );
+			    }
+
+			    function mergeConfigs(parentConfig, childConfig) {
+			        var res = extend({}, parentConfig),
+			            prop;
+			        for (prop in childConfig) {
+			            if (hasOwnProp(childConfig, prop)) {
+			                if (isObject(parentConfig[prop]) && isObject(childConfig[prop])) {
+			                    res[prop] = {};
+			                    extend(res[prop], parentConfig[prop]);
+			                    extend(res[prop], childConfig[prop]);
+			                } else if (childConfig[prop] != null) {
+			                    res[prop] = childConfig[prop];
+			                } else {
+			                    delete res[prop];
+			                }
+			            }
+			        }
+			        for (prop in parentConfig) {
+			            if (
+			                hasOwnProp(parentConfig, prop) &&
+			                !hasOwnProp(childConfig, prop) &&
+			                isObject(parentConfig[prop])
+			            ) {
+			                // make sure changes to properties don't modify parent config
+			                res[prop] = extend({}, res[prop]);
+			            }
+			        }
+			        return res;
+			    }
+
+			    function Locale(config) {
+			        if (config != null) {
+			            this.set(config);
+			        }
+			    }
+
+			    var keys;
+
+			    if (Object.keys) {
+			        keys = Object.keys;
+			    } else {
+			        keys = function (obj) {
+			            var i,
+			                res = [];
+			            for (i in obj) {
+			                if (hasOwnProp(obj, i)) {
+			                    res.push(i);
+			                }
+			            }
+			            return res;
+			        };
+			    }
+
+			    var defaultCalendar = {
+			        sameDay: '[Today at] LT',
+			        nextDay: '[Tomorrow at] LT',
+			        nextWeek: 'dddd [at] LT',
+			        lastDay: '[Yesterday at] LT',
+			        lastWeek: '[Last] dddd [at] LT',
+			        sameElse: 'L',
+			    };
+
+			    function calendar$1(key, mom, now) {
+			        var output = this._calendar[key] || this._calendar['sameElse'];
+			        return isFunction(output) ? output.call(mom, now) : output;
+			    }
+
+			    var defaultLongDateFormat = {
+			        LTS: 'h:mm:ss A',
+			        LT: 'h:mm A',
+			        L: 'MM/DD/YYYY',
+			        LL: 'MMMM D, YYYY',
+			        LLL: 'MMMM D, YYYY h:mm A',
+			        LLLL: 'dddd, MMMM D, YYYY h:mm A',
+			    };
+
+			    function longDateFormat(key) {
+			        var format = this._longDateFormat[key],
+			            formatUpper = this._longDateFormat[key.toUpperCase()],
+			            formatCache = this._longDateFormatCache;
+
+			        if (format || !formatUpper) {
+			            return format;
+			        }
+
+			        if (
+			            formatCache &&
+			            formatCache[key] &&
+			            formatCache[key].formatUpper === formatUpper
+			        ) {
+			            return formatCache[key].format;
+			        }
+
+			        format = formatUpper
+			            .match(formattingTokens)
+			            .map(function (tok) {
+			                if (
+			                    tok === 'MMMM' ||
+			                    tok === 'MM' ||
+			                    tok === 'DD' ||
+			                    tok === 'dddd'
+			                ) {
+			                    return tok.slice(1);
+			                }
+			                return tok;
+			            })
+			            .join('');
+
+			        if (!formatCache) {
+			            formatCache = this._longDateFormatCache = {};
+			        }
+			        formatCache[key] = {
+			            formatUpper: formatUpper,
+			            format: format,
+			        };
+			        return format;
+			    }
+
+			    var defaultInvalidDate = 'Invalid date';
+
+			    function invalidDate() {
+			        return this._invalidDate;
+			    }
+
+			    var defaultOrdinal = '%d',
+			        defaultDayOfMonthOrdinalParse = /\d{1,2}/;
+
+			    function ordinal(number) {
+			        return this._ordinal.replace('%d', number);
+			    }
+
+			    var defaultRelativeTime = {
+			        future: 'in %s',
+			        past: '%s ago',
+			        s: 'a few seconds',
+			        ss: '%d seconds',
+			        m: 'a minute',
+			        mm: '%d minutes',
+			        h: 'an hour',
+			        hh: '%d hours',
+			        d: 'a day',
+			        dd: '%d days',
+			        w: 'a week',
+			        ww: '%d weeks',
+			        M: 'a month',
+			        MM: '%d months',
+			        y: 'a year',
+			        yy: '%d years',
+			    };
+
+			    function relativeTimeWithoutPostformat(
+			        number,
+			        withoutSuffix,
+			        string,
+			        isFuture
+			    ) {
+			        var output = this._relativeTime[string];
+			        return isFunction(output)
+			            ? output(number, withoutSuffix, string, isFuture)
+			            : output.replace(/%d/i, number);
+			    }
+
+			    function relativeTime$1(number, withoutSuffix, string, isFuture) {
+			        return this.postformat(
+			            relativeTimeWithoutPostformat.call(
+			                this,
+			                number,
+			                withoutSuffix,
+			                string,
+			                isFuture
+			            )
+			        );
+			    }
+
+			    function pastFutureWithoutPostformat(diff, output) {
+			        var format = this._relativeTime[diff > 0 ? 'future' : 'past'];
+			        return isFunction(format) ? format(output) : format.replace(/%s/i, output);
+			    }
+
+			    function pastFuture(diff, output) {
+			        return this.postformat(
+			            pastFutureWithoutPostformat.call(this, diff, output)
+			        );
+			    }
+
+			    function createDate(y, m, d, h, M, s, ms) {
+			        // can't just apply() to create a date:
+			        // https://stackoverflow.com/q/181348
+			        var date;
+			        // the date constructor remaps years 0-99 to 1900-1999
+			        if (y < 100 && y >= 0) {
+			            // preserve leap years using a full 400 year cycle, then reset
+			            date = new Date(y + 400, m, d, h, M, s, ms);
+			            if (isFinite(date.getFullYear())) {
+			                date.setFullYear(y);
+			            }
+			        } else {
+			            date = new Date(y, m, d, h, M, s, ms);
+			        }
+
+			        return date;
+			    }
+
+			    function createUTCDate(y) {
+			        var date, args;
+			        // the Date.UTC function remaps years 0-99 to 1900-1999
+			        if (y < 100 && y >= 0) {
+			            args = Array.prototype.slice.call(arguments);
+			            // preserve leap years using a full 400 year cycle, then reset
+			            args[0] = y + 400;
+			            date = new Date(Date.UTC.apply(null, args));
+			            if (isFinite(date.getUTCFullYear())) {
+			                date.setUTCFullYear(y);
+			            }
+			        } else {
+			            date = new Date(Date.UTC.apply(null, arguments));
+			        }
+
+			        return date;
+			    }
+
+			    // start-of-first-week - start-of-year
+			    function firstWeekOffset(year, dow, doy) {
+			        var // first-week day -- which january is always in the first week (4 for iso, 1 for other)
+			            fwd = 7 + dow - doy,
+			            // first-week day local weekday -- which local weekday is fwd
+			            fwdlw = (7 + createUTCDate(year, 0, fwd).getUTCDay() - dow) % 7;
+
+			        return -fwdlw + fwd - 1;
+			    }
+
+			    // https://en.wikipedia.org/wiki/ISO_week_date#Calculating_a_date_given_the_year.2C_week_number_and_weekday
+			    function dayOfYearFromWeeks(year, week, weekday, dow, doy) {
+			        var localWeekday = (7 + weekday - dow) % 7,
+			            weekOffset = firstWeekOffset(year, dow, doy),
+			            dayOfYear = 1 + 7 * (week - 1) + localWeekday + weekOffset,
+			            resYear,
+			            resDayOfYear;
+
+			        if (dayOfYear <= 0) {
+			            resYear = year - 1;
+			            resDayOfYear = daysInYear(resYear) + dayOfYear;
+			        } else if (dayOfYear > daysInYear(year)) {
+			            resYear = year + 1;
+			            resDayOfYear = dayOfYear - daysInYear(year);
+			        } else {
+			            resYear = year;
+			            resDayOfYear = dayOfYear;
+			        }
+
+			        return {
+			            year: resYear,
+			            dayOfYear: resDayOfYear,
+			        };
+			    }
+
+			    function weekOfYearFromDayOfYear(year, dayOfYear, dow, doy) {
+			        var weekOffset = firstWeekOffset(year, dow, doy),
+			            week = Math.floor((dayOfYear - weekOffset - 1) / 7) + 1,
+			            resWeek,
+			            resYear;
+
+			        if (week < 1) {
+			            resYear = year - 1;
+			            resWeek = week + weeksInYear(resYear, dow, doy);
+			        } else if (week > weeksInYear(year, dow, doy)) {
+			            resWeek = week - weeksInYear(year, dow, doy);
+			            resYear = year + 1;
+			        } else {
+			            resYear = year;
+			            resWeek = week;
+			        }
+
+			        return {
+			            week: resWeek,
+			            year: resYear,
+			        };
+			    }
+
+			    function weekOfYear(mom, dow, doy) {
+			        return weekOfYearFromDayOfYear(mom.year(), mom.dayOfYear(), dow, doy);
+			    }
+
+			    function weekOfYearFromDate(year, month, date, dow, doy) {
+			        var dayOfYear =
+			            Math.round(
+			                (createUTCDate(year, month, date) - createUTCDate(year, 0, 1)) /
+			                    864e5
+			            ) + 1;
+
+			        return weekOfYearFromDayOfYear(year, dayOfYear, dow, doy);
+			    }
+
+			    function weeksInYear(year, dow, doy) {
+			        var weekOffset = firstWeekOffset(year, dow, doy),
+			            weekOffsetNext = firstWeekOffset(year + 1, dow, doy);
+			        return (daysInYear(year) - weekOffset + weekOffsetNext) / 7;
+			    }
+
+			    // FORMATTING
+
+			    addFormatToken('w', ['ww', 2], 'wo', 'week');
+			    addFormatToken('W', ['WW', 2], 'Wo', 'isoWeek');
+
+			    // PARSING
+
+			    addRegexToken('w', match1to2, match1to2NoLeadingZero);
+			    addRegexToken('ww', match1to2, match2);
+			    addRegexToken('W', match1to2, match1to2NoLeadingZero);
+			    addRegexToken('WW', match1to2, match2);
+
+			    addWeekParseToken(
+			        ['w', 'ww', 'W', 'WW'],
+			        function (input, week, config, token) {
+			            week[token.substr(0, 1)] = toInt(input);
+			        }
+			    );
+
+			    // HELPERS
+
+			    // LOCALES
+
+			    function localeWeek(mom) {
+			        return weekOfYear(mom, this._week.dow, this._week.doy).week;
+			    }
+
+			    var defaultLocaleWeek = {
+			        dow: 0, // Sunday is the first day of the week.
+			        doy: 6, // The week that contains Jan 6th is the first week of the year.
+			    };
+
+			    function localeFirstDayOfWeek() {
+			        return this._week.dow;
+			    }
+
+			    function localeFirstDayOfYear() {
+			        return this._week.doy;
+			    }
+
+			    // MOMENTS
+
+			    function getSetWeek(input) {
+			        var week = this.localeData().week(this);
+			        return input == null ? week : this.add((input - week) * 7, 'd');
+			    }
+
+			    function getSetISOWeek(input) {
+			        var week = weekOfYear(this, 1, 4).week;
+			        return input == null ? week : this.add((input - week) * 7, 'd');
 			    }
 
 			    // FORMATTING
@@ -2187,34 +2304,48 @@
 			    }
 
 			    function isLocaleNameSane(name) {
-			        // Prevent names that look like filesystem paths, i.e contain '/' or '\'
-			        // Ensure name is available and function returns boolean
-			        return !!(name && name.match('^[^/\\\\]*$'));
+			        // Only canonical locale module names are safe to append to the require path.
+			        return typeof name === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
 			    }
 
 			    function loadLocale(name) {
 			        var oldLocale = null,
-			            aliasedRequire;
+			            aliasedRequire,
+			            normalizedName;
+
+			        // Preserve exact custom locale names before trying the canonical built-in name.
+			        // Use hasOwnProp rather than a plain lookup so that names like "__proto__",
+			        // "constructor", or "prototype" can't resolve to an inherited Object.prototype
+			        // property instead of a real (or missing) locale entry.
+			        if (hasOwnProp(locales, name)) {
+			            return locales[name];
+			        }
+
+			        normalizedName = normalizeLocale(name);
+			        if (hasOwnProp(locales, normalizedName)) {
+			            return locales[normalizedName];
+			        }
+
 			        // TODO: Find a better way to register and load all the locales in Node
 			        if (
-			            locales[name] === undefined &&
-			            'object' !== 'undefined' &&
 			            module &&
 			            module.exports &&
-			            isLocaleNameSane(name)
+			            isLocaleNameSane(normalizedName)
 			        ) {
 			            try {
 			                oldLocale = globalLocale._abbr;
 			                aliasedRequire = commonjsRequire;
-			                aliasedRequire('./locale/' + name);
+			                aliasedRequire('./locale/' + normalizedName);
 			                getSetGlobalLocale(oldLocale);
 			            } catch (e) {
 			                // mark as not found to avoid repeating expensive file require call causing high CPU
 			                // when trying to find en-US, en_US, en-us for every format call
-			                locales[name] = null; // null means not found
+			                locales[normalizedName] = null; // null means not found
 			            }
 			        }
-			        return locales[name];
+			        if (hasOwnProp(locales, normalizedName)) {
+			            return locales[normalizedName];
+			        }
 			    }
 
 			    // This function will load locale and then set the global locale.  If
@@ -2300,17 +2431,20 @@
 			    }
 
 			    function updateLocale(name, config) {
-			        if (config != null) {
-			            var locale,
-			                tmpLocale,
-			                parentConfig = baseConfig;
+			        var locale,
+			            tmpLocale = loadLocale(name),
+			            parentConfig = baseConfig;
 
+			        if (tmpLocale != null) {
+			            name = tmpLocale._abbr;
+			        }
+
+			        if (config != null) {
 			            if (locales[name] != null && locales[name].parentLocale != null) {
 			                // Update existing child locale in-place to avoid memory-leaks
 			                locales[name].set(mergeConfigs(locales[name]._config, config));
 			            } else {
 			                // MERGE
-			                tmpLocale = loadLocale(name);
 			                if (tmpLocale != null) {
 			                    parentConfig = tmpLocale._config;
 			                }
@@ -2678,9 +2812,46 @@
 			        return c;
 			    }
 
-			    function currentDateArray(config) {
+			    function currentDateArray(config, now, forWeek) {
+			        var hadWeekContext = Object.prototype.hasOwnProperty.call(
+			                config,
+			                '_isDefaultDatePartsForWeek'
+			            ),
+			            weekContext = config._isDefaultDatePartsForWeek;
+
 			        // hooks is actually the exported moment object
-			        var nowValue = new Date(hooks.now());
+			        config._isDefaultDatePartsForWeek = !!forWeek;
+			        try {
+			            return hooks._getDefaultDateParts(config, now, forWeek);
+			        } finally {
+			            if (hadWeekContext) {
+			                config._isDefaultDatePartsForWeek = weekContext;
+			            } else {
+			                delete config._isDefaultDatePartsForWeek;
+			            }
+			        }
+			    }
+
+			    function currentDateNow(config) {
+			        var now = config._defaultDatePartsNow;
+
+			        if (!now) {
+			            return hooks.now();
+			        }
+			        if (!now.hasValue) {
+			            now.value = hooks.now();
+			            now.hasValue = true;
+			        }
+			        return now.value;
+			    }
+
+			    // Internal hook for extensions that supply omitted calendar fields.
+			    function getDefaultDateParts(config, now, forWeek) {
+			        var useWeekDefaults = forWeek || config._isDefaultDatePartsForWeek,
+			            nowValue = useWeekDefaults ? createLocal(now) : new Date(now);
+			        if (useWeekDefaults) {
+			            return [nowValue.year(), nowValue.month(), nowValue.date()];
+			        }
 			        if (config._useUTC) {
 			            return [
 			                nowValue.getUTCFullYear(),
@@ -2691,6 +2862,8 @@
 			        return [nowValue.getFullYear(), nowValue.getMonth(), nowValue.getDate()];
 			    }
 
+			    hooks._getDefaultDateParts = getDefaultDateParts;
+
 			    // convert an array to a date.
 			    // the array should mirror the parameters below
 			    // note: all values past the year are optional and will default to the lowest possible value.
@@ -2699,24 +2872,34 @@
 			        var i,
 			            date,
 			            input = [],
+			            now,
 			            currentDate,
 			            expectedWeekday,
-			            yearToUse;
+			            yearToUse,
+			            dateIsDefaulted;
 
 			        if (config._d) {
 			            return;
 			        }
 
-			        currentDate = currentDateArray(config);
+			        if (
+			            config._a[YEAR] == null ||
+			            config._a[MONTH] == null ||
+			            config._a[DATE] == null
+			        ) {
+			            now = currentDateNow(config);
+			            currentDate = currentDateArray(config, now);
+			        }
 
 			        //compute day of the year from weeks and weekdays
 			        if (config._w && config._a[DATE] == null && config._a[MONTH] == null) {
-			            dayOfYearFromWeekInfo(config);
+			            dayOfYearFromWeekInfo(config, currentDateArray(config, now, true));
 			        }
 
 			        //if the day of the year is set, figure out what it is
 			        if (config._dayOfYear != null) {
-			            yearToUse = defaults(config._a[YEAR], currentDate[YEAR]);
+			            yearToUse =
+			                config._a[YEAR] != null ? config._a[YEAR] : currentDate[YEAR];
 
 			            if (
 			                config._dayOfYear > daysInYear(yearToUse) ||
@@ -2729,6 +2912,11 @@
 			            config._a[MONTH] = date.getUTCMonth();
 			            config._a[DATE] = date.getUTCDate();
 			        }
+
+			        dateIsDefaulted =
+			            config._a[YEAR] == null ||
+			            config._a[MONTH] == null ||
+			            config._a[DATE] == null;
 
 			        // Default to current date.
 			        // * if no year, month, day of month are given, default to today
@@ -2778,13 +2966,14 @@
 			        if (
 			            config._w &&
 			            typeof config._w.d !== 'undefined' &&
+			            !dateIsDefaulted &&
 			            config._w.d !== expectedWeekday
 			        ) {
 			            getParsingFlags(config).weekdayMismatch = true;
 			        }
 			    }
 
-			    function dayOfYearFromWeekInfo(config) {
+			    function dayOfYearFromWeekInfo(config, currentDate) {
 			        var w, weekYear, week, weekday, dow, doy, temp, weekdayOverflow, curWeek;
 
 			        w = config._w;
@@ -2799,7 +2988,13 @@
 			            weekYear = defaults(
 			                w.GG,
 			                config._a[YEAR],
-			                weekOfYear(createLocal(), 1, 4).year
+			                weekOfYearFromDate(
+			                    currentDate[YEAR],
+			                    currentDate[MONTH],
+			                    currentDate[DATE],
+			                    1,
+			                    4
+			                ).year
 			            );
 			            week = defaults(w.W, 1);
 			            weekday = defaults(w.E, 1);
@@ -2810,7 +3005,13 @@
 			            dow = config._locale._week.dow;
 			            doy = config._locale._week.doy;
 
-			            curWeek = weekOfYear(createLocal(), dow, doy);
+			            curWeek = weekOfYearFromDate(
+			                currentDate[YEAR],
+			                currentDate[MONTH],
+			                currentDate[DATE],
+			                dow,
+			                doy
+			            );
 
 			            weekYear = defaults(w.gg, config._a[YEAR], curWeek.year);
 
@@ -2976,6 +3177,7 @@
 			            currentScore,
 			            validFormatFound,
 			            bestFormatIsValid = false,
+			            defaultDatePartsNow = {},
 			            configfLen = config._f.length;
 
 			        if (configfLen === 0) {
@@ -2991,10 +3193,11 @@
 			            if (config._useUTC != null) {
 			                tempConfig._useUTC = config._useUTC;
 			            }
+			            tempConfig._defaultDatePartsNow = defaultDatePartsNow;
 			            tempConfig._f = config._f[i];
 			            configFromStringAndFormat(tempConfig);
 
-			            if (isValid(tempConfig)) {
+			            if (isValid$2(tempConfig)) {
 			                validFormatFound = true;
 			            }
 
@@ -3064,7 +3267,7 @@
 			        config._locale = config._locale || getLocale(config._l);
 
 			        if (input === null || (format === undefined && input === '')) {
-			            return createInvalid({ nullInput: true });
+			            return createInvalid$1({ nullInput: true });
 			        }
 
 			        if (typeof input === 'string') {
@@ -3083,7 +3286,7 @@
 			            configFromInput(config);
 			        }
 
-			        if (!isValid(config)) {
+			        if (!isValid$2(config)) {
 			            config._d = null;
 			        }
 
@@ -3155,7 +3358,7 @@
 			                if (this.isValid() && other.isValid()) {
 			                    return other < this ? this : other;
 			                } else {
-			                    return createInvalid();
+			                    return createInvalid$1();
 			                }
 			            }
 			        ),
@@ -3166,7 +3369,7 @@
 			                if (this.isValid() && other.isValid()) {
 			                    return other > this ? this : other;
 			                } else {
-			                    return createInvalid();
+			                    return createInvalid$1();
 			                }
 			            }
 			        );
@@ -3184,9 +3387,20 @@
 			        if (!moments.length) {
 			            return createLocal();
 			        }
-			        res = moments[0];
-			        for (i = 1; i < moments.length; ++i) {
-			            if (!moments[i].isValid() || moments[i][fn](res)) {
+			        for (i = 0; i < moments.length; ++i) {
+			            if (isMoment(moments[i])) {
+			                res = moments[i];
+			                break;
+			            }
+			        }
+			        if (!res) {
+			            return createInvalid$1();
+			        }
+			        for (++i; i < moments.length; ++i) {
+			            if (
+			                isMoment(moments[i]) &&
+			                (!moments[i].isValid() || moments[i][fn](res))
+			            ) {
 			                res = moments[i];
 			            }
 			        }
@@ -3257,7 +3471,7 @@
 			        return this._isValid;
 			    }
 
-			    function createInvalid$1() {
+			    function createInvalid() {
 			        return createDuration(NaN);
 			    }
 
@@ -3351,8 +3565,12 @@
 			    addRegexToken('Z', matchShortOffset);
 			    addRegexToken('ZZ', matchShortOffset);
 			    addParseToken(['Z', 'ZZ'], function (input, array, config) {
+			        var offset = offsetFromString(matchShortOffset, input);
 			        config._useUTC = true;
-			        config._tzm = offsetFromString(matchShortOffset, input);
+			        config._tzm = offset;
+			        if (offset === null) {
+			            getParsingFlags(config).invalidOffset = input;
+			        }
 			    });
 
 			    // HELPERS
@@ -3375,6 +3593,13 @@
 			        chunk = matches[matches.length - 1] || [];
 			        parts = (chunk + '').match(chunkOffset) || ['-', 0, 0];
 			        minutes = +(parts[1] * 60) + toInt(parts[2]);
+
+			        if (
+			            toInt(parts[2]) > 59 ||
+			            (parts[0] === '+' ? minutes > 14 * 60 : minutes > 12 * 60)
+			        ) {
+			            return null;
+			        }
 
 			        return minutes === 0 ? 0 : parts[0] === '+' ? minutes : -minutes;
 			    }
@@ -3446,7 +3671,7 @@
 			            }
 			            if (offset !== input) {
 			                if (!keepLocalTime || this._changeInProgress) {
-			                    addSubtract(
+			                    addSubtract$1(
 			                        this,
 			                        createDuration(input - offset, 'm'),
 			                        1,
@@ -3639,7 +3864,7 @@
 			    }
 
 			    createDuration.fn = Duration.prototype;
-			    createDuration.invalid = createInvalid$1;
+			    createDuration.invalid = createInvalid;
 
 			    function parseIso(inp, sign) {
 			        // We'd normally use ~~inp for this, but unfortunately it also
@@ -3703,12 +3928,12 @@
 			            }
 
 			            dur = createDuration(val, period);
-			            addSubtract(this, dur, direction);
+			            addSubtract$1(this, dur, direction);
 			            return this;
 			        };
 			    }
 
-			    function addSubtract(mom, duration, isAdding, updateOffset) {
+			    function addSubtract$1(mom, duration, isAdding, updateOffset) {
 			        var milliseconds = duration._milliseconds,
 			            days = absRound(duration._days),
 			            months = absRound(duration._months);
@@ -3721,10 +3946,10 @@
 			        updateOffset = updateOffset == null ? true : updateOffset;
 
 			        if (months) {
-			            setMonth(mom, get(mom, 'Month') + months * isAdding);
+			            setMonth(mom, get$2(mom, 'Month') + months * isAdding);
 			        }
 			        if (days) {
-			            set$1(mom, 'Date', get(mom, 'Date') + days * isAdding);
+			            set$1(mom, 'Date', get$2(mom, 'Date') + days * isAdding);
 			        }
 			        if (milliseconds) {
 			            mom._d.setTime(mom._d.valueOf() + milliseconds * isAdding);
@@ -3734,8 +3959,8 @@
 			        }
 			    }
 
-			    var add = createAdder(1, 'add'),
-			        subtract = createAdder(-1, 'subtract');
+			    var add$1 = createAdder(1, 'add'),
+			        subtract$1 = createAdder(-1, 'subtract');
 
 			    function isString(input) {
 			        return typeof input === 'string' || input instanceof String;
@@ -3847,7 +4072,7 @@
 			                      : 'sameElse';
 			    }
 
-			    function calendar$1(time, formats) {
+			    function calendar(time, formats) {
 			        // Support for single parameter, formats only overload to the calendar function
 			        if (arguments.length === 1) {
 			            if (!arguments[0]) {
@@ -3877,7 +4102,7 @@
 			        );
 			    }
 
-			    function clone() {
+			    function clone$1() {
 			        return new Moment(this);
 			    }
 
@@ -4033,7 +4258,7 @@
 			        return this.clone().locale('en').format('ddd MMM DD YYYY HH:mm:ss [GMT]ZZ');
 			    }
 
-			    function toISOString(keepOffset) {
+			    function toISOString$1(keepOffset) {
 			        if (!this.isValid()) {
 			            return null;
 			        }
@@ -4173,7 +4398,7 @@
 			        MS_PER_400_YEARS = (365 * 400 + 97) * 24 * MS_PER_HOUR;
 
 			    // actual modulo - handles negative numbers (for dates before 1970):
-			    function mod$1(dividend, divisor) {
+			    function mod(dividend, divisor) {
 			        return ((dividend % divisor) + divisor) % divisor;
 			    }
 
@@ -4240,18 +4465,18 @@
 			                break;
 			            case 'hour':
 			                time = this._d.valueOf();
-			                time -= mod$1(
+			                time -= mod(
 			                    time + (this._isUTC ? 0 : this.utcOffset() * MS_PER_MINUTE),
 			                    MS_PER_HOUR
 			                );
 			                break;
 			            case 'minute':
 			                time = this._d.valueOf();
-			                time -= mod$1(time, MS_PER_MINUTE);
+			                time -= mod(time, MS_PER_MINUTE);
 			                break;
 			            case 'second':
 			                time = this._d.valueOf();
-			                time -= mod$1(time, MS_PER_SECOND);
+			                time -= mod(time, MS_PER_SECOND);
 			                break;
 			        }
 
@@ -4308,7 +4533,7 @@
 			                time = this._d.valueOf();
 			                time +=
 			                    MS_PER_HOUR -
-			                    mod$1(
+			                    mod(
 			                        time + (this._isUTC ? 0 : this.utcOffset() * MS_PER_MINUTE),
 			                        MS_PER_HOUR
 			                    ) -
@@ -4316,11 +4541,11 @@
 			                break;
 			            case 'minute':
 			                time = this._d.valueOf();
-			                time += MS_PER_MINUTE - mod$1(time, MS_PER_MINUTE) - 1;
+			                time += MS_PER_MINUTE - mod(time, MS_PER_MINUTE) - 1;
 			                break;
 			            case 'second':
 			                time = this._d.valueOf();
-			                time += MS_PER_SECOND - mod$1(time, MS_PER_SECOND) - 1;
+			                time += MS_PER_SECOND - mod(time, MS_PER_SECOND) - 1;
 			                break;
 			        }
 
@@ -4329,7 +4554,7 @@
 			        return this;
 			    }
 
-			    function valueOf() {
+			    function valueOf$1() {
 			        return this._d.valueOf() - (this._offset || 0) * 60000;
 			    }
 
@@ -4372,8 +4597,8 @@
 			        return this.isValid() ? this.toISOString() : null;
 			    }
 
-			    function isValid$2() {
-			        return isValid(this);
+			    function isValid() {
+			        return isValid$2(this);
 			    }
 
 			    function parsingFlags() {
@@ -4948,106 +5173,106 @@
 			        return this._isUTC ? 'Coordinated Universal Time' : '';
 			    }
 
-			    var proto = Moment.prototype;
+			    var proto$2 = Moment.prototype;
 
-			    proto.add = add;
-			    proto.calendar = calendar$1;
-			    proto.clone = clone;
-			    proto.diff = diff;
-			    proto.endOf = endOf;
-			    proto.format = format;
-			    proto.from = from;
-			    proto.fromNow = fromNow;
-			    proto.to = to;
-			    proto.toNow = toNow;
-			    proto.get = stringGet;
-			    proto.invalidAt = invalidAt;
-			    proto.isAfter = isAfter;
-			    proto.isBefore = isBefore;
-			    proto.isBetween = isBetween;
-			    proto.isSame = isSame;
-			    proto.isSameOrAfter = isSameOrAfter;
-			    proto.isSameOrBefore = isSameOrBefore;
-			    proto.isValid = isValid$2;
-			    proto.lang = lang;
-			    proto.locale = locale;
-			    proto.localeData = localeData;
-			    proto.max = prototypeMax;
-			    proto.min = prototypeMin;
-			    proto.parsingFlags = parsingFlags;
-			    proto.set = stringSet;
-			    proto.startOf = startOf;
-			    proto.subtract = subtract;
-			    proto.toArray = toArray;
-			    proto.toObject = toObject;
-			    proto.toDate = toDate;
-			    proto.toISOString = toISOString;
-			    proto.inspect = inspect;
+			    proto$2.add = add$1;
+			    proto$2.calendar = calendar;
+			    proto$2.clone = clone$1;
+			    proto$2.diff = diff;
+			    proto$2.endOf = endOf;
+			    proto$2.format = format;
+			    proto$2.from = from;
+			    proto$2.fromNow = fromNow;
+			    proto$2.to = to;
+			    proto$2.toNow = toNow;
+			    proto$2.get = stringGet;
+			    proto$2.invalidAt = invalidAt;
+			    proto$2.isAfter = isAfter;
+			    proto$2.isBefore = isBefore;
+			    proto$2.isBetween = isBetween;
+			    proto$2.isSame = isSame;
+			    proto$2.isSameOrAfter = isSameOrAfter;
+			    proto$2.isSameOrBefore = isSameOrBefore;
+			    proto$2.isValid = isValid;
+			    proto$2.lang = lang;
+			    proto$2.locale = locale;
+			    proto$2.localeData = localeData;
+			    proto$2.max = prototypeMax;
+			    proto$2.min = prototypeMin;
+			    proto$2.parsingFlags = parsingFlags;
+			    proto$2.set = stringSet;
+			    proto$2.startOf = startOf;
+			    proto$2.subtract = subtract$1;
+			    proto$2.toArray = toArray;
+			    proto$2.toObject = toObject;
+			    proto$2.toDate = toDate;
+			    proto$2.toISOString = toISOString$1;
+			    proto$2.inspect = inspect;
 			    if (typeof Symbol !== 'undefined' && Symbol.for != null) {
-			        proto[Symbol.for('nodejs.util.inspect.custom')] = function () {
+			        proto$2[Symbol.for('nodejs.util.inspect.custom')] = function () {
 			            return 'Moment<' + this.format() + '>';
 			        };
 			    }
-			    proto.toJSON = toJSON;
-			    proto.toString = toString;
-			    proto.unix = unix;
-			    proto.valueOf = valueOf;
-			    proto.creationData = creationData;
-			    proto.eraName = getEraName;
-			    proto.eraNarrow = getEraNarrow;
-			    proto.eraAbbr = getEraAbbr;
-			    proto.eraYear = getEraYear;
-			    proto.year = getSetYear;
-			    proto.isLeapYear = getIsLeapYear;
-			    proto.weekYear = getSetWeekYear;
-			    proto.isoWeekYear = getSetISOWeekYear;
-			    proto.quarter = proto.quarters = getSetQuarter;
-			    proto.month = getSetMonth;
-			    proto.daysInMonth = getDaysInMonth;
-			    proto.week = proto.weeks = getSetWeek;
-			    proto.isoWeek = proto.isoWeeks = getSetISOWeek;
-			    proto.weeksInYear = getWeeksInYear;
-			    proto.weeksInWeekYear = getWeeksInWeekYear;
-			    proto.isoWeeksInYear = getISOWeeksInYear;
-			    proto.isoWeeksInISOWeekYear = getISOWeeksInISOWeekYear;
-			    proto.date = getSetDayOfMonth;
-			    proto.day = proto.days = getSetDayOfWeek;
-			    proto.weekday = getSetLocaleDayOfWeek;
-			    proto.isoWeekday = getSetISODayOfWeek;
-			    proto.dayOfYear = getSetDayOfYear;
-			    proto.hour = proto.hours = getSetHour;
-			    proto.minute = proto.minutes = getSetMinute;
-			    proto.second = proto.seconds = getSetSecond;
-			    proto.millisecond = proto.milliseconds = getSetMillisecond;
-			    proto.utcOffset = getSetOffset;
-			    proto.utc = setOffsetToUTC;
-			    proto.local = setOffsetToLocal;
-			    proto.parseZone = setOffsetToParsedOffset;
-			    proto.hasAlignedHourOffset = hasAlignedHourOffset;
-			    proto.isDST = isDaylightSavingTime;
-			    proto.isLocal = isLocal;
-			    proto.isUtcOffset = isUtcOffset;
-			    proto.isUtc = isUtc;
-			    proto.isUTC = isUtc;
-			    proto.zoneAbbr = getZoneAbbr;
-			    proto.zoneName = getZoneName;
-			    proto.dates = deprecate(
+			    proto$2.toJSON = toJSON;
+			    proto$2.toString = toString;
+			    proto$2.unix = unix;
+			    proto$2.valueOf = valueOf$1;
+			    proto$2.creationData = creationData;
+			    proto$2.eraName = getEraName;
+			    proto$2.eraNarrow = getEraNarrow;
+			    proto$2.eraAbbr = getEraAbbr;
+			    proto$2.eraYear = getEraYear;
+			    proto$2.year = getSetYear;
+			    proto$2.isLeapYear = getIsLeapYear;
+			    proto$2.weekYear = getSetWeekYear;
+			    proto$2.isoWeekYear = getSetISOWeekYear;
+			    proto$2.quarter = proto$2.quarters = getSetQuarter;
+			    proto$2.month = getSetMonth;
+			    proto$2.daysInMonth = getDaysInMonth;
+			    proto$2.week = proto$2.weeks = getSetWeek;
+			    proto$2.isoWeek = proto$2.isoWeeks = getSetISOWeek;
+			    proto$2.weeksInYear = getWeeksInYear;
+			    proto$2.weeksInWeekYear = getWeeksInWeekYear;
+			    proto$2.isoWeeksInYear = getISOWeeksInYear;
+			    proto$2.isoWeeksInISOWeekYear = getISOWeeksInISOWeekYear;
+			    proto$2.date = getSetDayOfMonth;
+			    proto$2.day = proto$2.days = getSetDayOfWeek;
+			    proto$2.weekday = getSetLocaleDayOfWeek;
+			    proto$2.isoWeekday = getSetISODayOfWeek;
+			    proto$2.dayOfYear = getSetDayOfYear;
+			    proto$2.hour = proto$2.hours = getSetHour;
+			    proto$2.minute = proto$2.minutes = getSetMinute;
+			    proto$2.second = proto$2.seconds = getSetSecond;
+			    proto$2.millisecond = proto$2.milliseconds = getSetMillisecond;
+			    proto$2.utcOffset = getSetOffset;
+			    proto$2.utc = setOffsetToUTC;
+			    proto$2.local = setOffsetToLocal;
+			    proto$2.parseZone = setOffsetToParsedOffset;
+			    proto$2.hasAlignedHourOffset = hasAlignedHourOffset;
+			    proto$2.isDST = isDaylightSavingTime;
+			    proto$2.isLocal = isLocal;
+			    proto$2.isUtcOffset = isUtcOffset;
+			    proto$2.isUtc = isUtc;
+			    proto$2.isUTC = isUtc;
+			    proto$2.zoneAbbr = getZoneAbbr;
+			    proto$2.zoneName = getZoneName;
+			    proto$2.dates = deprecate(
 			        'dates accessor is deprecated. Use date instead.',
 			        getSetDayOfMonth
 			    );
-			    proto.months = deprecate(
+			    proto$2.months = deprecate(
 			        'months accessor is deprecated. Use month instead',
 			        getSetMonth
 			    );
-			    proto.years = deprecate(
+			    proto$2.years = deprecate(
 			        'years accessor is deprecated. Use year instead',
 			        getSetYear
 			    );
-			    proto.zone = deprecate(
+			    proto$2.zone = deprecate(
 			        'moment().zone is deprecated, use moment().utcOffset instead. http://momentjs.com/guides/#/warnings/zone/',
 			        getSetZone
 			    );
-			    proto.isDSTShifted = deprecate(
+			    proto$2.isDSTShifted = deprecate(
 			        'isDSTShifted is deprecated. See http://momentjs.com/guides/#/warnings/dst-shifted/ for more information',
 			        isDaylightSavingTimeShifted
 			    );
@@ -5066,13 +5291,13 @@
 
 			    var proto$1 = Locale.prototype;
 
-			    proto$1.calendar = calendar;
+			    proto$1.calendar = calendar$1;
 			    proto$1.longDateFormat = longDateFormat;
 			    proto$1.invalidDate = invalidDate;
 			    proto$1.ordinal = ordinal;
 			    proto$1.preparse = preParsePostFormat;
 			    proto$1.postformat = preParsePostFormat;
-			    proto$1.relativeTime = relativeTime;
+			    proto$1.relativeTime = relativeTime$1;
 			    proto$1.pastFuture = pastFuture;
 			    proto$1.set = set;
 			    proto$1.eras = localeEras;
@@ -5242,7 +5467,7 @@
 
 			    var mathAbs = Math.abs;
 
-			    function abs() {
+			    function abs$1() {
 			        var data = this._data;
 
 			        this._milliseconds = mathAbs(this._milliseconds);
@@ -5259,7 +5484,7 @@
 			        return this;
 			    }
 
-			    function addSubtract$1(duration, input, value, direction) {
+			    function addSubtract(duration, input, value, direction) {
 			        var other = createDuration(input, value);
 
 			        duration._milliseconds += direction * other._milliseconds;
@@ -5270,13 +5495,13 @@
 			    }
 
 			    // supports only 2.0-style add(1, 's') or add(duration)
-			    function add$1(input, value) {
-			        return addSubtract$1(this, input, value, 1);
+			    function add(input, value) {
+			        return addSubtract(this, input, value, 1);
 			    }
 
 			    // supports only 2.0-style subtract(1, 's') or subtract(duration)
-			    function subtract$1(input, value) {
-			        return addSubtract$1(this, input, value, -1);
+			    function subtract(input, value) {
+			        return addSubtract(this, input, value, -1);
 			    }
 
 			    function absCeil(number) {
@@ -5300,12 +5525,10 @@
 
 			        // if we have a mix of positive and negative values, bubble down first
 			        // check: https://github.com/moment/moment/issues/2166
-			        if (
-			            !(
-			                (milliseconds >= 0 && days >= 0 && months >= 0) ||
-			                (milliseconds <= 0 && days <= 0 && months <= 0)
-			            )
-			        ) {
+			        if (!(
+			            (milliseconds >= 0 && days >= 0 && months >= 0) ||
+			            (milliseconds <= 0 && days <= 0 && months <= 0)
+			        )) {
 			            milliseconds += absCeil(monthsToDays(months) + days) * 864e5;
 			            days = 0;
 			            months = 0;
@@ -5412,13 +5635,13 @@
 			        asMonths = makeAs('M'),
 			        asQuarters = makeAs('Q'),
 			        asYears = makeAs('y'),
-			        valueOf$1 = asMilliseconds;
+			        valueOf = asMilliseconds;
 
-			    function clone$1() {
+			    function clone() {
 			        return createDuration(this);
 			    }
 
-			    function get$2(units) {
+			    function get(units) {
 			        units = normalizeUnits(units);
 			        return this.isValid() ? this[units + 's']() : NaN;
 			    }
@@ -5454,10 +5677,16 @@
 
 			    // helper function for moment.fn.from, moment.fn.fromNow, and moment.duration.fn.humanize
 			    function substituteTimeAgo(string, number, withoutSuffix, isFuture, locale) {
-			        return locale.relativeTime(number || 1, !!withoutSuffix, string, isFuture);
+			        return relativeTimeWithoutPostformat.call(
+			            locale,
+			            number || 1,
+			            !!withoutSuffix,
+			            string,
+			            isFuture
+			        );
 			    }
 
-			    function relativeTime$1(posNegDuration, withoutSuffix, thresholds, locale) {
+			    function relativeTime(posNegDuration, withoutSuffix, thresholds, locale) {
 			        var duration = createDuration(posNegDuration).abs(),
 			            seconds = round(duration.as('s')),
 			            minutes = round(duration.as('m')),
@@ -5538,29 +5767,29 @@
 			            withSuffix = argWithSuffix;
 			        }
 			        if (typeof argThresholds === 'object') {
-			            th = Object.assign({}, thresholds, argThresholds);
+			            th = extend(extend({}, thresholds), argThresholds || {});
 			            if (argThresholds.s != null && argThresholds.ss == null) {
 			                th.ss = argThresholds.s - 1;
 			            }
 			        }
 
 			        locale = this.localeData();
-			        output = relativeTime$1(this, !withSuffix, th, locale);
+			        output = relativeTime(this, !withSuffix, th, locale);
 
 			        if (withSuffix) {
-			            output = locale.pastFuture(+this, output);
+			            output = pastFutureWithoutPostformat.call(locale, +this, output);
 			        }
 
 			        return locale.postformat(output);
 			    }
 
-			    var abs$1 = Math.abs;
+			    var abs = Math.abs;
 
 			    function sign(x) {
 			        return (x > 0) - (x < 0) || +x;
 			    }
 
-			    function toISOString$1() {
+			    function toISOString() {
 			        // for ISO strings we do not use the normal bubbling rules:
 			        //  * milliseconds bubble up until they become hours
 			        //  * days do not bubble at all
@@ -5572,9 +5801,9 @@
 			            return this.localeData().invalidDate();
 			        }
 
-			        var seconds = abs$1(this._milliseconds) / 1000,
-			            days = abs$1(this._days),
-			            months = abs$1(this._months),
+			        var seconds = abs(this._milliseconds) / 1000,
+			            days = abs(this._days),
+			            months = abs(this._months),
 			            minutes,
 			            hours,
 			            years,
@@ -5622,46 +5851,46 @@
 			        );
 			    }
 
-			    var proto$2 = Duration.prototype;
+			    var proto = Duration.prototype;
 
-			    proto$2.isValid = isValid$1;
-			    proto$2.abs = abs;
-			    proto$2.add = add$1;
-			    proto$2.subtract = subtract$1;
-			    proto$2.as = as;
-			    proto$2.asMilliseconds = asMilliseconds;
-			    proto$2.asSeconds = asSeconds;
-			    proto$2.asMinutes = asMinutes;
-			    proto$2.asHours = asHours;
-			    proto$2.asDays = asDays;
-			    proto$2.asWeeks = asWeeks;
-			    proto$2.asMonths = asMonths;
-			    proto$2.asQuarters = asQuarters;
-			    proto$2.asYears = asYears;
-			    proto$2.valueOf = valueOf$1;
-			    proto$2._bubble = bubble;
-			    proto$2.clone = clone$1;
-			    proto$2.get = get$2;
-			    proto$2.milliseconds = milliseconds;
-			    proto$2.seconds = seconds;
-			    proto$2.minutes = minutes;
-			    proto$2.hours = hours;
-			    proto$2.days = days;
-			    proto$2.weeks = weeks;
-			    proto$2.months = months;
-			    proto$2.years = years;
-			    proto$2.humanize = humanize;
-			    proto$2.toISOString = toISOString$1;
-			    proto$2.toString = toISOString$1;
-			    proto$2.toJSON = toISOString$1;
-			    proto$2.locale = locale;
-			    proto$2.localeData = localeData;
+			    proto.isValid = isValid$1;
+			    proto.abs = abs$1;
+			    proto.add = add;
+			    proto.subtract = subtract;
+			    proto.as = as;
+			    proto.asMilliseconds = asMilliseconds;
+			    proto.asSeconds = asSeconds;
+			    proto.asMinutes = asMinutes;
+			    proto.asHours = asHours;
+			    proto.asDays = asDays;
+			    proto.asWeeks = asWeeks;
+			    proto.asMonths = asMonths;
+			    proto.asQuarters = asQuarters;
+			    proto.asYears = asYears;
+			    proto.valueOf = valueOf;
+			    proto._bubble = bubble;
+			    proto.clone = clone;
+			    proto.get = get;
+			    proto.milliseconds = milliseconds;
+			    proto.seconds = seconds;
+			    proto.minutes = minutes;
+			    proto.hours = hours;
+			    proto.days = days;
+			    proto.weeks = weeks;
+			    proto.months = months;
+			    proto.years = years;
+			    proto.humanize = humanize;
+			    proto.toISOString = toISOString;
+			    proto.toString = toISOString;
+			    proto.toJSON = toISOString;
+			    proto.locale = locale;
+			    proto.localeData = localeData;
 
-			    proto$2.toIsoString = deprecate(
+			    proto.toIsoString = deprecate(
 			        'toIsoString() is deprecated. Please use toISOString() instead (notice the capitals)',
-			        toISOString$1
+			        toISOString
 			    );
-			    proto$2.lang = lang;
+			    proto.lang = lang;
 
 			    // FORMATTING
 
@@ -5681,11 +5910,11 @@
 
 			    //! moment.js
 
-			    hooks.version = '2.30.1';
+			    hooks.version = '2.31.0';
 
 			    setHookCallback(createLocal);
 
-			    hooks.fn = proto;
+			    hooks.fn = proto$2;
 			    hooks.min = min;
 			    hooks.max = max;
 			    hooks.now = now;
@@ -5694,7 +5923,7 @@
 			    hooks.months = listMonths;
 			    hooks.isDate = isDate;
 			    hooks.locale = getSetGlobalLocale;
-			    hooks.invalid = createInvalid;
+			    hooks.invalid = createInvalid$1;
 			    hooks.duration = createDuration;
 			    hooks.isMoment = isMoment;
 			    hooks.weekdays = listWeekdays;
@@ -5711,7 +5940,7 @@
 			    hooks.relativeTimeRounding = getSetRelativeTimeRounding;
 			    hooks.relativeTimeThreshold = getSetRelativeTimeThreshold;
 			    hooks.calendarFormat = getCalendarFormat;
-			    hooks.prototype = proto;
+			    hooks.prototype = proto$2;
 
 			    // currently HTML5 input type only supports 24-hour formats
 			    hooks.HTML5_FMT = {
@@ -5747,6 +5976,23 @@
 			}(de$1, (function (moment) {
 			    //! moment.js locale configuration
 
+			    var monthsParse = [
+			            /^jan/i,
+			            /^feb/i,
+			            /^mär/i,
+			            /^apr/i,
+			            /^mai/i,
+			            /^jun/i,
+			            /^jul/i,
+			            /^aug/i,
+			            /^sep/i,
+			            /^okt/i,
+			            /^nov/i,
+			            /^dez/i,
+			        ],
+			        monthsRegex =
+			            /^(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Jan\.?|Feb\.?|Mär\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sep\.?|Okt\.?|Nov\.?|Dez\.?)/i;
+
 			    function processRelativeTime(number, withoutSuffix, key, isFuture) {
 			        var format = {
 			            m: ['eine Minute', 'einer Minute'],
@@ -5768,7 +6014,18 @@
 			        ),
 			        monthsShort:
 			            'Jan._Feb._März_Apr._Mai_Juni_Juli_Aug._Sep._Okt._Nov._Dez.'.split('_'),
-			        monthsParseExact: true,
+
+			        monthsRegex: monthsRegex,
+			        monthsShortRegex: monthsRegex,
+			        monthsStrictRegex:
+			            /^(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)/i,
+			        monthsShortStrictRegex:
+			            /^(Jan\.?|Feb\.?|März|Mär\.?|Apr\.?|Mai|Juni|Jun\.?|Juli|Jul\.?|Aug\.?|Sep\.?|Okt\.?|Nov\.?|Dez\.?)/i,
+
+			        monthsParse: monthsParse,
+			        longMonthsParse: monthsParse,
+			        shortMonthsParse: monthsParse,
+
 			        weekdays:
 			            'Sonntag_Montag_Dienstag_Mittwoch_Donnerstag_Freitag_Samstag'.split(
 			                '_'
@@ -6567,7 +6824,7 @@
 			        months: function (momentToFormat, format) {
 			            if (!momentToFormat) {
 			                return monthsNominative;
-			            } else if (/D MMMM/.test(format)) {
+			            } else if (/D\.? MMMM/.test(format)) {
 			                return monthsSubjective[momentToFormat.month()];
 			            } else {
 			                return monthsNominative[momentToFormat.month()];
@@ -7060,15 +7317,15 @@
 			    function weekdaysCaseReplace(m, format) {
 			        var weekdays = {
 			                nominative:
-			                    'неділя_понеділок_вівторок_середа_четвер_п’ятниця_субота'.split(
+			                    'неділя_понеділок_вівторок_середа_четвер_пʼятниця_субота'.split(
 			                        '_'
 			                    ),
 			                accusative:
-			                    'неділю_понеділок_вівторок_середу_четвер_п’ятницю_суботу'.split(
+			                    'неділю_понеділок_вівторок_середу_четвер_пʼятницю_суботу'.split(
 			                        '_'
 			                    ),
 			                genitive:
-			                    'неділі_понеділка_вівторка_середи_четверга_п’ятниці_суботи'.split(
+			                    'неділі_понеділка_вівторка_середи_четверга_пʼятниці_суботи'.split(
 			                        '_'
 			                    ),
 			            },
@@ -7189,7 +7446,7 @@
 			        },
 			        week: {
 			            dow: 1, // Monday is the first day of the week.
-			            doy: 7, // The week that contains Jan 7th is the first week of the year.
+			            doy: 4, // The week that contains Jan 4th is the first week of the year.
 			        },
 			    });
 
@@ -8044,10 +8301,10 @@
 		var store = sharedStore.exports = globalThis[SHARED] || defineGlobalProperty(SHARED, {});
 
 		(store.versions || (store.versions = [])).push({
-		  version: '3.49.0',
+		  version: '3.51.0',
 		  mode: IS_PURE ? 'pure' : 'global',
 		  copyright: '© 2013–2025 Denis Pushkarev (zloirock.ru), 2025–2026 CoreJS Company (core-js.io). All rights reserved.',
-		  license: 'https://github.com/zloirock/core-js/blob/v3.49.0/LICENSE',
+		  license: 'https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE',
 		  source: 'https://github.com/zloirock/core-js'
 		});
 		return sharedStore.exports;
@@ -8060,9 +8317,11 @@
 		if (hasRequiredShared) return shared;
 		hasRequiredShared = 1;
 		var store = /*@__PURE__*/ requireSharedStore();
+		// eslint-disable-next-line es/no-object-create -- safe
+		var create = Object.create || Object;
 
 		shared = function (key, value) {
-		  return store[key] || (store[key] = value || {});
+		  return store[key] || (store[key] = value || create(null));
 		};
 		return shared;
 	}
@@ -9897,6 +10156,20 @@
 		return isRawJson;
 	}
 
+	var thisNumberValue;
+	var hasRequiredThisNumberValue;
+
+	function requireThisNumberValue () {
+		if (hasRequiredThisNumberValue) return thisNumberValue;
+		hasRequiredThisNumberValue = 1;
+		var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
+
+		// `thisNumberValue` abstract operation
+		// https://tc39.es/ecma262/#sec-thisnumbervalue
+		thisNumberValue = uncurryThis(1.1.valueOf);
+		return thisNumberValue;
+	}
+
 	var parseJsonString;
 	var hasRequiredParseJsonString;
 
@@ -9987,38 +10260,54 @@
 		hasRequiredEs_json_stringify = 1;
 		var $ = /*@__PURE__*/ require_export();
 		var getBuiltIn = /*@__PURE__*/ requireGetBuiltIn();
-		var apply = /*@__PURE__*/ requireFunctionApply();
 		var call = /*@__PURE__*/ requireFunctionCall();
 		var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
 		var fails = /*@__PURE__*/ requireFails();
 		var isArray = /*@__PURE__*/ requireIsArray$6();
 		var isCallable = /*@__PURE__*/ requireIsCallable();
+		var isObject = /*@__PURE__*/ requireIsObject();
+		var create = /*@__PURE__*/ requireObjectCreate();
 		var isRawJSON = /*@__PURE__*/ requireIsRawJson();
 		var isSymbol = /*@__PURE__*/ requireIsSymbol();
 		var classof = /*@__PURE__*/ requireClassofRaw();
+		var thisNumberValue = /*@__PURE__*/ requireThisNumberValue();
+		var includes = /*@__PURE__*/ requireArrayIncludes().includes;
+		var hasOwn = /*@__PURE__*/ requireHasOwnProperty();
 		var toString = /*@__PURE__*/ requireToString();
-		var arraySlice = /*@__PURE__*/ requireArraySlice();
 		var parseJSONString = /*@__PURE__*/ requireParseJsonString();
 		var uid = /*@__PURE__*/ requireUid();
 		var NATIVE_SYMBOL = /*@__PURE__*/ requireSymbolConstructorDetection();
 		var NATIVE_RAW_JSON = /*@__PURE__*/ requireNativeRawJson();
 
 		var $String = String;
+		var $TypeError = TypeError;
 		var $stringify = getBuiltIn('JSON', 'stringify');
+		var $BigInt = getBuiltIn('BigInt');
+		var stringValueOf = uncurryThis(''.valueOf);
+		var booleanValueOf = uncurryThis(true.valueOf);
+		var bigIntValueOf = $BigInt && uncurryThis($BigInt.prototype.valueOf);
 		var exec = uncurryThis(/./.exec);
 		var charAt = uncurryThis(''.charAt);
 		var charCodeAt = uncurryThis(''.charCodeAt);
 		var replace = uncurryThis(''.replace);
 		var slice = uncurryThis(''.slice);
 		var push = uncurryThis([].push);
+		var pop = uncurryThis([].pop);
 		var numberToString = uncurryThis(1.1.toString);
 
 		var surrogates = /[\uD800-\uDFFF]/g;
 		var leadingSurrogates = /^[\uD800-\uDBFF]$/;
 		var trailingSurrogates = /^[\uDC00-\uDFFF]$/;
+		var digits = /^\d+$/;
 
-		var MARK = uid();
-		var MARK_LENGTH = MARK.length;
+		// a placeholder of a raw JSON value
+		var RAW_MARK = uid();
+		// a prefix of keys of a reordered object, see `createOrderedObject`
+		var KEY_MARK = uid();
+		// the last key of a reordered object, marks the end of its serialization
+		var END_MARK = uid();
+		var RAW_MARK_LENGTH = RAW_MARK.length;
+		var KEY_MARK_LENGTH = KEY_MARK.length;
 
 		var WRONG_SYMBOLS_CONVERSION = !NATIVE_SYMBOL || fails(function () {
 		  var symbol = getBuiltIn('Symbol')('stringify detection');
@@ -10036,16 +10325,13 @@
 		    || $stringify('\uDEAD') !== '"\\udead"';
 		});
 
-		var stringifyWithProperSymbolsConversion = WRONG_SYMBOLS_CONVERSION ? function (it, replacer) {
-		  var args = arraySlice(arguments);
-		  var $replacer = getReplacerFunction(replacer);
-		  if (!isCallable($replacer) && (it === undefined || isSymbol(it))) return; // IE8 returns string on undefined
-		  args[1] = function (key, value) {
-		    // some old implementations (like WebKit) could pass numbers as keys
-		    if (isCallable($replacer)) value = call($replacer, this, $String(key), value);
-		    if (!isSymbol(value)) return value;
-		  };
-		  return apply($stringify, null, args);
+		var isRawJSONValue = NATIVE_RAW_JSON ? getBuiltIn('JSON', 'isRawJSON') : isRawJSON;
+
+		var stringifyWithProperSymbolsConversion = WRONG_SYMBOLS_CONVERSION ? function (it, replacer, space) {
+		  return $stringify(it, function (key, value) {
+		    var replaced = call(replacer, this, key, value);
+		    if (!isSymbol(replaced)) return replaced;
+		  }, space);
 		} : $stringify;
 
 		var fixIllFormedJSON = function (match, offset, string) {
@@ -10059,26 +10345,92 @@
 		  } return match;
 		};
 
-		var getReplacerFunction = function (replacer) {
-		  if (isCallable(replacer)) return replacer;
+		// `PropertyList` of `JSON.stringify`
+		// https://tc39.es/ecma262/#sec-json.stringify
+		var getPropertyList = function (replacer) {
 		  if (!isArray(replacer)) return;
 		  var rawLength = replacer.length;
-		  var keys = [];
+		  var propertyList = [];
+		  // a null prototype object is used as a set of already added keys to keep the deduplication linear
+		  var addedKeys = create(null);
 		  for (var i = 0; i < rawLength; i++) {
 		    var element = replacer[i];
-		    if (typeof element == 'string') push(keys, element);
-		    else if (typeof element == 'number' || classof(element) === 'Number' || classof(element) === 'String') push(keys, toString(element));
-		  }
-		  var keysLength = keys.length;
-		  var root = true;
-		  return function (key, value) {
-		    if (root) {
-		      root = false;
-		      return value;
+		    var key;
+		    if (typeof element == 'string') key = element;
+		    else if (typeof element == 'number' || classof(element) === 'Number' || classof(element) === 'String') key = toString(element);
+		    else continue;
+		    if (!hasOwn(addedKeys, key)) {
+		      addedKeys[key] = true;
+		      push(propertyList, key);
 		    }
-		    if (isArray(this)) return value;
-		    for (var j = 0; j < keysLength; j++) if (keys[j] === key) return value;
+		  }
+		  return propertyList;
+		};
+
+		// values with such an internal slot are unwrapped by `SerializeJSONProperty` instead of being serialized as objects
+		var hasInternalSlot = function (valueOf, it) {
+		  try {
+		    valueOf(it);
+		    return true;
+		  } catch (error) {
+		    return false;
+		  }
+		};
+
+		// the slot check is expensive, so it's performed only for the kind reported by the value itself -
+		// a value lying about its kind via `Symbol.toStringTag` is serialized as an ordinary object
+		var isBoxedPrimitive = function (it) {
+		  var kind = classof(it);
+		  return (kind === 'Number' && hasInternalSlot(thisNumberValue, it))
+		    || (kind === 'String' && hasInternalSlot(stringValueOf, it))
+		    || (kind === 'Boolean' && hasInternalSlot(booleanValueOf, it))
+		    || (!!bigIntValueOf && kind === 'BigInt' && hasInternalSlot(bigIntValueOf, it));
+		};
+
+		// only objects serialized by `SerializeJSONObject` are affected by the property list
+		var isSerializedAsObject = function (it) {
+		  if (!isObject(it) || isCallable(it) || isArray(it)) return false;
+		  try {
+		    return !isBoxedPrimitive(it);
+		  // `classof` reads `Symbol.toStringTag`, so a proxy could throw - it has no internal slots anyway
+		  } catch (error) {
+		    return true;
+		  }
+		};
+
+		// the engine unwraps it in the same order as it would read the original property,
+		// so the property is read lazily and `toJSON` is called once and with the original key
+		var createElementHolder = function (holder, key) {
+		  return {
+		    toJSON: function () {
+		      var element = holder[key];
+		      if (isObject(element) || typeof element == 'bigint') {
+		        var elementToJSON = element.toJSON;
+		        if (isCallable(elementToJSON)) element = call(elementToJSON, element, key);
+		      } return element;
+		    }
 		  };
+		};
+
+		// own keys of objects are sorted - integer-like keys are moved to the beginning,
+		// so such keys should be marked and restored in the serialized string
+		var getKeyPrefix = function (propertyList) {
+		  for (var i = 0, length = propertyList.length; i < length; i++) {
+		    if (exec(digits, propertyList[i])) return KEY_MARK;
+		  } return '';
+		};
+
+		// `SerializeJSONObject` iterates the property list, so the value is replaced with an object with keys in this order
+		var createOrderedObject = function (value, propertyList, keyPrefix) {
+		  // keys are not marked if the property list has no integer-like keys, so `Object.prototype`
+		  // with a setter, a non-writable property or `__proto__` should not intercept the assignment
+		  var ordered = create(null);
+		  for (var i = 0, length = propertyList.length; i < length; i++) {
+		    var key = propertyList[i];
+		    ordered[keyPrefix + key] = createElementHolder(value, key);
+		  }
+		  ordered[END_MARK] = null;
+		  return ordered;
 		};
 
 		// `JSON.stringify` method
@@ -10086,20 +10438,57 @@
 		// https://github.com/tc39/proposal-json-parse-with-source
 		if ($stringify) $({ target: 'JSON', stat: true, arity: 3, forced: WRONG_SYMBOLS_CONVERSION || ILL_FORMED_UNICODE || !NATIVE_RAW_JSON }, {
 		  stringify: function stringify(text, replacer, space) {
-		    var replacerFunction = getReplacerFunction(replacer);
+		    var replacerFunction = isCallable(replacer) ? replacer : undefined;
+		    var propertyList = replacerFunction ? undefined : getPropertyList(replacer);
+		    var keyPrefix = propertyList && getKeyPrefix(propertyList);
 		    var rawStrings = [];
+		    var openObjects = [];
+		    var parentOrdered = [];
+		    var currentOrdered;
+		    var marked = false;
+		    var root = true;
 
 		    var json = stringifyWithProperSymbolsConversion(text, function (key, value) {
 		      // some old implementations (like WebKit) could pass numbers as keys
-		      var v = isCallable(replacerFunction) ? call(replacerFunction, this, $String(key), value) : value;
-		      return !NATIVE_RAW_JSON && isRawJSON(v) ? MARK + (push(rawStrings, v.rawJSON) - 1) : v;
+		      key = $String(key);
+
+		      if (propertyList) {
+		        if (key === END_MARK) {
+		          pop(openObjects);
+		          currentOrdered = pop(parentOrdered);
+		          return;
+		        }
+		        if (root) root = false;
+		        // the innermost reordered object already contains only keys of the property list and arrays are not
+		        // affected by it, the rest of objects (like objects with a fake `Symbol.toStringTag`) are filtered here
+		        else if (this !== currentOrdered && !isArray(this) && !includes(propertyList, key)) return;
+		      } else if (replacerFunction) value = call(replacerFunction, this, key, value);
+
+		      if (isRawJSONValue(value)) {
+		        if (NATIVE_RAW_JSON) return value;
+		        marked = true;
+		        return RAW_MARK + (push(rawStrings, value.rawJSON) - 1);
+		      }
+
+		      if (propertyList && isSerializedAsObject(value)) {
+		        // reordered objects are new each time, so cycles should be detected before the engine does it
+		        if (includes(openObjects, value)) throw new $TypeError('Converting circular structure to JSON');
+		        var ordered = createOrderedObject(value, propertyList, keyPrefix);
+		        push(openObjects, value);
+		        push(parentOrdered, currentOrdered);
+		        currentOrdered = ordered;
+		        if (keyPrefix) marked = true;
+		        return ordered;
+		      }
+
+		      return value;
 		    }, space);
 
 		    if (typeof json != 'string') return json;
 
 		    if (ILL_FORMED_UNICODE) json = replace(json, surrogates, fixIllFormedJSON);
 
-		    if (NATIVE_RAW_JSON) return json;
+		    if (!marked) return json;
 
 		    var result = '';
 		    var length = json.length;
@@ -10109,9 +10498,9 @@
 		      if (chr === '"') {
 		        var end = parseJSONString(json, ++i).end - 1;
 		        var string = slice(json, i, end);
-		        result += slice(string, 0, MARK_LENGTH) === MARK
-		          ? rawStrings[slice(string, MARK_LENGTH)]
-		          : '"' + string + '"';
+		        if (slice(string, 0, RAW_MARK_LENGTH) === RAW_MARK) result += rawStrings[slice(string, RAW_MARK_LENGTH)];
+		        else if (slice(string, 0, KEY_MARK_LENGTH) === KEY_MARK) result += '"' + slice(string, KEY_MARK_LENGTH) + '"';
+		        else result += '"' + string + '"';
 		        i = end;
 		      } else result += chr;
 		    }
@@ -10963,7 +11352,7 @@
 	function requireIterators () {
 		if (hasRequiredIterators) return iterators;
 		hasRequiredIterators = 1;
-		iterators = {};
+		iterators = Object.create ? Object.create(null) : {};
 		return iterators;
 	}
 
@@ -11910,24 +12299,37 @@
 		return es_string_iterator;
 	}
 
+	var getInternalIterator;
+	var hasRequiredGetInternalIterator;
+
+	function requireGetInternalIterator () {
+		if (hasRequiredGetInternalIterator) return getInternalIterator;
+		hasRequiredGetInternalIterator = 1;
+		var classof = /*@__PURE__*/ requireClassof();
+		var hasOwn = /*@__PURE__*/ requireHasOwnProperty();
+		var Iterators = /*@__PURE__*/ requireIterators();
+
+		getInternalIterator = function (it) {
+		  var klass = classof(it);
+		  if (klass === 'Arguments') klass = 'Array';
+		  return hasOwn(Iterators, klass) ? Iterators[klass] : undefined;
+		};
+		return getInternalIterator;
+	}
+
 	var getIteratorMethod$4;
 	var hasRequiredGetIteratorMethod$5;
 
 	function requireGetIteratorMethod$5 () {
 		if (hasRequiredGetIteratorMethod$5) return getIteratorMethod$4;
 		hasRequiredGetIteratorMethod$5 = 1;
-		var classof = /*@__PURE__*/ requireClassof();
-		var getMethod = /*@__PURE__*/ requireGetMethod();
-		var isNullOrUndefined = /*@__PURE__*/ requireIsNullOrUndefined();
-		var Iterators = /*@__PURE__*/ requireIterators();
+		var getInternalIterator = /*@__PURE__*/ requireGetInternalIterator();
 		var wellKnownSymbol = /*@__PURE__*/ requireWellKnownSymbol();
 
 		var ITERATOR = wellKnownSymbol('iterator');
 
 		getIteratorMethod$4 = function (it) {
-		  if (!isNullOrUndefined(it)) return getMethod(it, ITERATOR)
-		    || getMethod(it, '@@iterator')
-		    || Iterators[classof(it)];
+		  return it[ITERATOR] || it['@@iterator'] || getInternalIterator(it);
 		};
 		return getIteratorMethod$4;
 	}
@@ -12387,26 +12789,47 @@
 		return isArrayIteratorMethod;
 	}
 
-	var getIterator$5;
-	var hasRequiredGetIterator$6;
+	var getIteratorMethodInternal;
+	var hasRequiredGetIteratorMethodInternal;
 
-	function requireGetIterator$6 () {
-		if (hasRequiredGetIterator$6) return getIterator$5;
-		hasRequiredGetIterator$6 = 1;
+	function requireGetIteratorMethodInternal () {
+		if (hasRequiredGetIteratorMethodInternal) return getIteratorMethodInternal;
+		hasRequiredGetIteratorMethodInternal = 1;
+		var getMethod = /*@__PURE__*/ requireGetMethod();
+		var isNullOrUndefined = /*@__PURE__*/ requireIsNullOrUndefined();
+		var getInternalIterator = /*@__PURE__*/ requireGetInternalIterator();
+		var wellKnownSymbol = /*@__PURE__*/ requireWellKnownSymbol();
+
+		var ITERATOR = wellKnownSymbol('iterator');
+
+		getIteratorMethodInternal = function (it) {
+		  if (!isNullOrUndefined(it)) return getMethod(it, ITERATOR)
+		    || getMethod(it, '@@iterator')
+		    || getInternalIterator(it);
+		};
+		return getIteratorMethodInternal;
+	}
+
+	var getIteratorInternal;
+	var hasRequiredGetIteratorInternal;
+
+	function requireGetIteratorInternal () {
+		if (hasRequiredGetIteratorInternal) return getIteratorInternal;
+		hasRequiredGetIteratorInternal = 1;
 		var call = /*@__PURE__*/ requireFunctionCall();
-		var aCallable = /*@__PURE__*/ requireACallable();
+		var isCallable = /*@__PURE__*/ requireIsCallable();
 		var anObject = /*@__PURE__*/ requireAnObject();
 		var tryToString = /*@__PURE__*/ requireTryToString();
-		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethodInternal();
 
 		var $TypeError = TypeError;
 
-		getIterator$5 = function (argument, usingIterator) {
+		getIteratorInternal = function (argument, usingIterator) {
 		  var iteratorMethod = arguments.length < 2 ? getIteratorMethod(argument) : usingIterator;
-		  if (aCallable(iteratorMethod)) return anObject(call(iteratorMethod, argument));
+		  if (isCallable(iteratorMethod)) return anObject(call(iteratorMethod, argument));
 		  throw new $TypeError(tryToString(argument) + ' is not iterable');
 		};
-		return getIterator$5;
+		return getIteratorInternal;
 	}
 
 	var arrayFrom;
@@ -12424,9 +12847,10 @@
 		var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
 		var createProperty = /*@__PURE__*/ requireCreateProperty();
 		var setArrayLength = /*@__PURE__*/ requireArraySetLength();
-		var getIterator = /*@__PURE__*/ requireGetIterator$6();
-		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+		var getIterator = /*@__PURE__*/ requireGetIteratorInternal();
+		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethodInternal();
 		var iteratorClose = /*@__PURE__*/ requireIteratorClose();
+		var doesNotExceedSafeInteger = /*@__PURE__*/ requireDoesNotExceedSafeInteger();
 
 		var $Array = Array;
 
@@ -12448,6 +12872,11 @@
 		    iterator = getIterator(O, iteratorMethod);
 		    next = iterator.next;
 		    for (;!(step = call(next, iterator)).done; index++) {
+		      try {
+		        doesNotExceedSafeInteger(index);
+		      } catch (error) {
+		        iteratorClose(iterator, 'throw', error);
+		      }
 		      value = mapping ? callWithSafeIterationClosing(iterator, mapfn, [step.value, index], true) : step.value;
 		      try {
 		        createProperty(result, index, value);
@@ -12854,15 +13283,15 @@
 	var toPrimitiveExports = /*@__PURE__*/ requireToPrimitive();
 	var _Symbol$toPrimitive = /*@__PURE__*/getDefaultExportFromCjs(toPrimitiveExports);
 
-	function toPrimitive(t, r) {
+	function toPrimitive(t, e) {
 	  if ("object" != _typeof(t) || !t) return t;
-	  var e = t[_Symbol$toPrimitive];
-	  if (void 0 !== e) {
-	    var i = e.call(t, r);
+	  var r;
+	  if ("undefined" != typeof _Symbol$1 && void 0 !== (r = t[_Symbol$toPrimitive])) {
+	    var i = r.call(t, e);
 	    if ("object" != _typeof(i)) return i;
 	    throw new TypeError("@@toPrimitive must return a primitive value.");
 	  }
-	  return ("string" === r ? String : Number)(t);
+	  return ("string" === e ? String : Number)(t);
 	}
 
 	function toPropertyKey(t) {
@@ -13503,141 +13932,6 @@
 	var flatMapExports = requireFlatMap();
 	var _flatMapInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(flatMapExports);
 
-	var web_timers = {};
-
-	var web_setInterval = {};
-
-	var validateArgumentsLength;
-	var hasRequiredValidateArgumentsLength;
-
-	function requireValidateArgumentsLength () {
-		if (hasRequiredValidateArgumentsLength) return validateArgumentsLength;
-		hasRequiredValidateArgumentsLength = 1;
-		var $TypeError = TypeError;
-
-		validateArgumentsLength = function (passed, required) {
-		  if (passed < required) throw new $TypeError('Not enough arguments');
-		  return passed;
-		};
-		return validateArgumentsLength;
-	}
-
-	var schedulersFix;
-	var hasRequiredSchedulersFix;
-
-	function requireSchedulersFix () {
-		if (hasRequiredSchedulersFix) return schedulersFix;
-		hasRequiredSchedulersFix = 1;
-		var globalThis = /*@__PURE__*/ requireGlobalThis();
-		var apply = /*@__PURE__*/ requireFunctionApply();
-		var isCallable = /*@__PURE__*/ requireIsCallable();
-		var ENVIRONMENT = /*@__PURE__*/ requireEnvironment();
-		var USER_AGENT = /*@__PURE__*/ requireEnvironmentUserAgent();
-		var arraySlice = /*@__PURE__*/ requireArraySlice();
-		var validateArgumentsLength = /*@__PURE__*/ requireValidateArgumentsLength();
-
-		var Function = globalThis.Function;
-		// dirty IE9- and Bun 0.3.0- checks
-		var WRAP = /MSIE .\./.test(USER_AGENT) || ENVIRONMENT === 'BUN' && (function () {
-		  var version = globalThis.Bun.version.split('.');
-		  return version.length < 3 || version[0] === '0' && (version[1] < 3 || version[1] === '3' && version[2] === '0');
-		})();
-
-		// IE9- / Bun 0.3.0- setTimeout / setInterval / setImmediate additional parameters fix
-		// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timers
-		// https://github.com/oven-sh/bun/issues/1633
-		schedulersFix = function (scheduler, hasTimeArg) {
-		  var firstParamIndex = hasTimeArg ? 2 : 1;
-		  return WRAP ? function (handler, timeout /* , ...arguments */) {
-		    var boundArgs = validateArgumentsLength(arguments.length, 1) > firstParamIndex;
-		    var fn = isCallable(handler) ? handler : Function(handler);
-		    var params = boundArgs ? arraySlice(arguments, firstParamIndex) : [];
-		    var callback = boundArgs ? function () {
-		      apply(fn, this, params);
-		    } : fn;
-		    return hasTimeArg ? scheduler(callback, timeout) : scheduler(callback);
-		  } : scheduler;
-		};
-		return schedulersFix;
-	}
-
-	var hasRequiredWeb_setInterval;
-
-	function requireWeb_setInterval () {
-		if (hasRequiredWeb_setInterval) return web_setInterval;
-		hasRequiredWeb_setInterval = 1;
-		var $ = /*@__PURE__*/ require_export();
-		var globalThis = /*@__PURE__*/ requireGlobalThis();
-		var schedulersFix = /*@__PURE__*/ requireSchedulersFix();
-
-		var setInterval = schedulersFix(globalThis.setInterval, true);
-
-		// Bun / IE9- setInterval additional parameters fix
-		// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-setinterval
-		$({ global: true, bind: true, forced: globalThis.setInterval !== setInterval }, {
-		  setInterval: setInterval
-		});
-		return web_setInterval;
-	}
-
-	var web_setTimeout = {};
-
-	var hasRequiredWeb_setTimeout;
-
-	function requireWeb_setTimeout () {
-		if (hasRequiredWeb_setTimeout) return web_setTimeout;
-		hasRequiredWeb_setTimeout = 1;
-		var $ = /*@__PURE__*/ require_export();
-		var globalThis = /*@__PURE__*/ requireGlobalThis();
-		var schedulersFix = /*@__PURE__*/ requireSchedulersFix();
-
-		var setTimeout = schedulersFix(globalThis.setTimeout, true);
-
-		// Bun / IE9- setTimeout additional parameters fix
-		// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
-		$({ global: true, bind: true, forced: globalThis.setTimeout !== setTimeout }, {
-		  setTimeout: setTimeout
-		});
-		return web_setTimeout;
-	}
-
-	var hasRequiredWeb_timers;
-
-	function requireWeb_timers () {
-		if (hasRequiredWeb_timers) return web_timers;
-		hasRequiredWeb_timers = 1;
-		// TODO: Remove this module from `core-js@4` since it's split to modules listed below
-		requireWeb_setInterval();
-		requireWeb_setTimeout();
-		return web_timers;
-	}
-
-	var setTimeout$2;
-	var hasRequiredSetTimeout$1;
-
-	function requireSetTimeout$1 () {
-		if (hasRequiredSetTimeout$1) return setTimeout$2;
-		hasRequiredSetTimeout$1 = 1;
-		requireWeb_timers();
-		var path = /*@__PURE__*/ requirePath();
-
-		setTimeout$2 = path.setTimeout;
-		return setTimeout$2;
-	}
-
-	var setTimeout$1;
-	var hasRequiredSetTimeout;
-
-	function requireSetTimeout () {
-		if (hasRequiredSetTimeout) return setTimeout$1;
-		hasRequiredSetTimeout = 1;
-		setTimeout$1 = /*@__PURE__*/ requireSetTimeout$1();
-		return setTimeout$1;
-	}
-
-	var setTimeoutExports = requireSetTimeout();
-	var _setTimeout = /*@__PURE__*/getDefaultExportFromCjs(setTimeoutExports);
-
 	var es_array_forEach = {};
 
 	var arrayForEach;
@@ -13740,154 +14034,6 @@
 
 	var forEachExports = requireForEach();
 	var _forEachInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(forEachExports);
-
-	var es_array_splice = {};
-
-	var deletePropertyOrThrow;
-	var hasRequiredDeletePropertyOrThrow;
-
-	function requireDeletePropertyOrThrow () {
-		if (hasRequiredDeletePropertyOrThrow) return deletePropertyOrThrow;
-		hasRequiredDeletePropertyOrThrow = 1;
-		var tryToString = /*@__PURE__*/ requireTryToString();
-
-		var $TypeError = TypeError;
-
-		deletePropertyOrThrow = function (O, P) {
-		  if (!delete O[P]) throw new $TypeError('Cannot delete property ' + tryToString(P) + ' of ' + tryToString(O));
-		};
-		return deletePropertyOrThrow;
-	}
-
-	var hasRequiredEs_array_splice;
-
-	function requireEs_array_splice () {
-		if (hasRequiredEs_array_splice) return es_array_splice;
-		hasRequiredEs_array_splice = 1;
-		var $ = /*@__PURE__*/ require_export();
-		var toObject = /*@__PURE__*/ requireToObject();
-		var toAbsoluteIndex = /*@__PURE__*/ requireToAbsoluteIndex();
-		var toIntegerOrInfinity = /*@__PURE__*/ requireToIntegerOrInfinity();
-		var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
-		var setArrayLength = /*@__PURE__*/ requireArraySetLength();
-		var doesNotExceedSafeInteger = /*@__PURE__*/ requireDoesNotExceedSafeInteger();
-		var arraySpeciesCreate = /*@__PURE__*/ requireArraySpeciesCreate();
-		var createProperty = /*@__PURE__*/ requireCreateProperty();
-		var deletePropertyOrThrow = /*@__PURE__*/ requireDeletePropertyOrThrow();
-		var arrayMethodHasSpeciesSupport = /*@__PURE__*/ requireArrayMethodHasSpeciesSupport();
-
-		var HAS_SPECIES_SUPPORT = arrayMethodHasSpeciesSupport('splice');
-
-		var max = Math.max;
-		var min = Math.min;
-
-		// `Array.prototype.splice` method
-		// https://tc39.es/ecma262/#sec-array.prototype.splice
-		// with adding support of @@species
-		$({ target: 'Array', proto: true, forced: !HAS_SPECIES_SUPPORT }, {
-		  splice: function splice(start, deleteCount /* , ...items */) {
-		    var O = toObject(this);
-		    var len = lengthOfArrayLike(O);
-		    var actualStart = toAbsoluteIndex(start, len);
-		    var argumentsLength = arguments.length;
-		    var insertCount, actualDeleteCount, A, k, from, to;
-		    if (argumentsLength === 0) {
-		      insertCount = actualDeleteCount = 0;
-		    } else if (argumentsLength === 1) {
-		      insertCount = 0;
-		      actualDeleteCount = len - actualStart;
-		    } else {
-		      insertCount = argumentsLength - 2;
-		      actualDeleteCount = min(max(toIntegerOrInfinity(deleteCount), 0), len - actualStart);
-		    }
-		    doesNotExceedSafeInteger(len + insertCount - actualDeleteCount);
-		    A = arraySpeciesCreate(O, actualDeleteCount);
-		    for (k = 0; k < actualDeleteCount; k++) {
-		      from = actualStart + k;
-		      if (from in O) createProperty(A, k, O[from]);
-		    }
-		    setArrayLength(A, actualDeleteCount);
-		    if (insertCount < actualDeleteCount) {
-		      for (k = actualStart; k < len - actualDeleteCount; k++) {
-		        from = k + actualDeleteCount;
-		        to = k + insertCount;
-		        if (from in O) O[to] = O[from];
-		        else deletePropertyOrThrow(O, to);
-		      }
-		      for (k = len; k > len - actualDeleteCount + insertCount; k--) deletePropertyOrThrow(O, k - 1);
-		    } else if (insertCount > actualDeleteCount) {
-		      for (k = len - actualDeleteCount; k > actualStart; k--) {
-		        from = k + actualDeleteCount - 1;
-		        to = k + insertCount - 1;
-		        if (from in O) O[to] = O[from];
-		        else deletePropertyOrThrow(O, to);
-		      }
-		    }
-		    for (k = 0; k < insertCount; k++) {
-		      O[k + actualStart] = arguments[k + 2];
-		    }
-		    setArrayLength(O, len - actualDeleteCount + insertCount);
-		    return A;
-		  }
-		});
-		return es_array_splice;
-	}
-
-	var splice$3;
-	var hasRequiredSplice$3;
-
-	function requireSplice$3 () {
-		if (hasRequiredSplice$3) return splice$3;
-		hasRequiredSplice$3 = 1;
-		requireEs_array_splice();
-		var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
-
-		splice$3 = getBuiltInPrototypeMethod('Array', 'splice');
-		return splice$3;
-	}
-
-	var splice$2;
-	var hasRequiredSplice$2;
-
-	function requireSplice$2 () {
-		if (hasRequiredSplice$2) return splice$2;
-		hasRequiredSplice$2 = 1;
-		var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
-		var method = /*@__PURE__*/ requireSplice$3();
-
-		var ArrayPrototype = Array.prototype;
-
-		splice$2 = function (it) {
-		  var own = it.splice;
-		  return it === ArrayPrototype || (isPrototypeOf(ArrayPrototype, it) && own === ArrayPrototype.splice) ? method : own;
-		};
-		return splice$2;
-	}
-
-	var splice$1;
-	var hasRequiredSplice$1;
-
-	function requireSplice$1 () {
-		if (hasRequiredSplice$1) return splice$1;
-		hasRequiredSplice$1 = 1;
-		var parent = /*@__PURE__*/ requireSplice$2();
-
-		splice$1 = parent;
-		return splice$1;
-	}
-
-	var splice;
-	var hasRequiredSplice;
-
-	function requireSplice () {
-		if (hasRequiredSplice) return splice;
-		hasRequiredSplice = 1;
-		splice = /*@__PURE__*/ requireSplice$1();
-		return splice;
-	}
-
-	var spliceExports = requireSplice();
-	var _spliceInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(spliceExports);
 
 	var iterator;
 	var hasRequiredIterator;
@@ -14140,8 +14286,8 @@
 		var isArrayIteratorMethod = /*@__PURE__*/ requireIsArrayIteratorMethod();
 		var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
 		var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
-		var getIterator = /*@__PURE__*/ requireGetIterator$6();
-		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+		var getIterator = /*@__PURE__*/ requireGetIteratorInternal();
+		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethodInternal();
 		var iteratorClose = /*@__PURE__*/ requireIteratorClose();
 
 		var $TypeError = TypeError;
@@ -14648,6 +14794,7 @@
 		var aCallable = /*@__PURE__*/ requireACallable();
 		var requireObjectCoercible = /*@__PURE__*/ requireRequireObjectCoercible();
 		var iterate = /*@__PURE__*/ requireIterate();
+		var doesNotExceedSafeInteger = /*@__PURE__*/ requireDoesNotExceedSafeInteger();
 		var MapHelpers = /*@__PURE__*/ requireMapHelpers();
 		var IS_PURE = /*@__PURE__*/ requireIsPure();
 		var fails = /*@__PURE__*/ requireFails();
@@ -14674,6 +14821,7 @@
 		    var map = new Map();
 		    var k = 0;
 		    iterate(items, function (value) {
+		      doesNotExceedSafeInteger(k);
 		      var key = callbackfn(value, k++);
 		      if (!has(map, key)) set(map, key, [value]);
 		      else push(get(map, key), value);
@@ -15487,6 +15635,27 @@
 	var setExports = requireSet();
 	var _Set = /*@__PURE__*/getDefaultExportFromCjs(setExports);
 
+	var getIterator$5;
+	var hasRequiredGetIterator$6;
+
+	function requireGetIterator$6 () {
+		if (hasRequiredGetIterator$6) return getIterator$5;
+		hasRequiredGetIterator$6 = 1;
+		var call = /*@__PURE__*/ requireFunctionCall();
+		var isCallable = /*@__PURE__*/ requireIsCallable();
+		var tryToString = /*@__PURE__*/ requireTryToString();
+		var getIteratorMethod = /*@__PURE__*/ requireGetIteratorMethod$5();
+
+		var $TypeError = TypeError;
+
+		getIterator$5 = function (argument) {
+		  var iteratorMethod = getIteratorMethod(argument);
+		  if (isCallable(iteratorMethod)) return call(iteratorMethod, argument);
+		  throw new $TypeError(tryToString(argument) + ' is not iterable');
+		};
+		return getIterator$5;
+	}
+
 	var getIterator_1;
 	var hasRequiredGetIterator$5;
 
@@ -15561,268 +15730,288 @@
 	var getIteratorExports = requireGetIterator();
 	var _getIterator = /*@__PURE__*/getDefaultExportFromCjs(getIteratorExports);
 
-	var es_array_sort = {};
+	var web_timers = {};
 
-	var arraySort;
-	var hasRequiredArraySort;
+	var web_setInterval = {};
 
-	function requireArraySort () {
-		if (hasRequiredArraySort) return arraySort;
-		hasRequiredArraySort = 1;
+	var validateArgumentsLength;
+	var hasRequiredValidateArgumentsLength;
+
+	function requireValidateArgumentsLength () {
+		if (hasRequiredValidateArgumentsLength) return validateArgumentsLength;
+		hasRequiredValidateArgumentsLength = 1;
+		var $TypeError = TypeError;
+
+		validateArgumentsLength = function (passed, required) {
+		  if (passed < required) throw new $TypeError('Not enough arguments');
+		  return passed;
+		};
+		return validateArgumentsLength;
+	}
+
+	var schedulersFix;
+	var hasRequiredSchedulersFix;
+
+	function requireSchedulersFix () {
+		if (hasRequiredSchedulersFix) return schedulersFix;
+		hasRequiredSchedulersFix = 1;
+		var globalThis = /*@__PURE__*/ requireGlobalThis();
+		var apply = /*@__PURE__*/ requireFunctionApply();
+		var isCallable = /*@__PURE__*/ requireIsCallable();
+		var ENVIRONMENT = /*@__PURE__*/ requireEnvironment();
+		var USER_AGENT = /*@__PURE__*/ requireEnvironmentUserAgent();
 		var arraySlice = /*@__PURE__*/ requireArraySlice();
+		var validateArgumentsLength = /*@__PURE__*/ requireValidateArgumentsLength();
 
-		var floor = Math.floor;
+		var Function = globalThis.Function;
+		// dirty IE9- and Bun 0.3.0- checks
+		var WRAP = /MSIE .\./.test(USER_AGENT) || ENVIRONMENT === 'BUN' && (function () {
+		  var version = globalThis.Bun.version.split('.');
+		  return version.length < 3 || version[0] === '0' && (version[1] < 3 || version[1] === '3' && version[2] === '0');
+		})();
 
-		var sort = function (array, comparefn) {
-		  var length = array.length;
-
-		  if (length < 8) {
-		    // insertion sort
-		    var i = 1;
-		    var element, j;
-
-		    while (i < length) {
-		      j = i;
-		      element = array[i];
-		      while (j && comparefn(array[j - 1], element) > 0) {
-		        array[j] = array[--j];
-		      }
-		      if (j !== i++) array[j] = element;
-		    }
-		  } else {
-		    // merge sort
-		    var middle = floor(length / 2);
-		    var left = sort(arraySlice(array, 0, middle), comparefn);
-		    var right = sort(arraySlice(array, middle), comparefn);
-		    var llength = left.length;
-		    var rlength = right.length;
-		    var lindex = 0;
-		    var rindex = 0;
-
-		    while (lindex < llength || rindex < rlength) {
-		      array[lindex + rindex] = (lindex < llength && rindex < rlength)
-		        ? comparefn(left[lindex], right[rindex]) <= 0 ? left[lindex++] : right[rindex++]
-		        : lindex < llength ? left[lindex++] : right[rindex++];
-		    }
-		  }
-
-		  return array;
+		// IE9- / Bun 0.3.0- setTimeout / setInterval / setImmediate additional parameters fix
+		// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timers
+		// https://github.com/oven-sh/bun/issues/1633
+		schedulersFix = function (scheduler, hasTimeArg) {
+		  var firstParamIndex = hasTimeArg ? 2 : 1;
+		  return WRAP ? function (handler, timeout /* , ...arguments */) {
+		    var boundArgs = validateArgumentsLength(arguments.length, 1) > firstParamIndex;
+		    var fn = isCallable(handler) ? handler : Function(handler);
+		    var params = boundArgs ? arraySlice(arguments, firstParamIndex) : [];
+		    var callback = boundArgs ? function () {
+		      apply(fn, this, params);
+		    } : fn;
+		    return hasTimeArg ? scheduler(callback, timeout) : scheduler(callback);
+		  } : scheduler;
 		};
-
-		arraySort = sort;
-		return arraySort;
+		return schedulersFix;
 	}
 
-	var environmentFfVersion;
-	var hasRequiredEnvironmentFfVersion;
+	var hasRequiredWeb_setInterval;
 
-	function requireEnvironmentFfVersion () {
-		if (hasRequiredEnvironmentFfVersion) return environmentFfVersion;
-		hasRequiredEnvironmentFfVersion = 1;
-		var userAgent = /*@__PURE__*/ requireEnvironmentUserAgent();
-
-		var firefox = userAgent.match(/firefox\/(\d+)/i);
-
-		environmentFfVersion = !!firefox && +firefox[1];
-		return environmentFfVersion;
-	}
-
-	var environmentIsIeOrEdge;
-	var hasRequiredEnvironmentIsIeOrEdge;
-
-	function requireEnvironmentIsIeOrEdge () {
-		if (hasRequiredEnvironmentIsIeOrEdge) return environmentIsIeOrEdge;
-		hasRequiredEnvironmentIsIeOrEdge = 1;
-		var UA = /*@__PURE__*/ requireEnvironmentUserAgent();
-
-		environmentIsIeOrEdge = /MSIE|Trident/.test(UA);
-		return environmentIsIeOrEdge;
-	}
-
-	var environmentWebkitVersion;
-	var hasRequiredEnvironmentWebkitVersion;
-
-	function requireEnvironmentWebkitVersion () {
-		if (hasRequiredEnvironmentWebkitVersion) return environmentWebkitVersion;
-		hasRequiredEnvironmentWebkitVersion = 1;
-		var userAgent = /*@__PURE__*/ requireEnvironmentUserAgent();
-
-		var webkit = userAgent.match(/AppleWebKit\/(\d+)\./);
-
-		environmentWebkitVersion = !!webkit && +webkit[1];
-		return environmentWebkitVersion;
-	}
-
-	var hasRequiredEs_array_sort;
-
-	function requireEs_array_sort () {
-		if (hasRequiredEs_array_sort) return es_array_sort;
-		hasRequiredEs_array_sort = 1;
+	function requireWeb_setInterval () {
+		if (hasRequiredWeb_setInterval) return web_setInterval;
+		hasRequiredWeb_setInterval = 1;
 		var $ = /*@__PURE__*/ require_export();
-		var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
-		var aCallable = /*@__PURE__*/ requireACallable();
-		var toObject = /*@__PURE__*/ requireToObject();
-		var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
-		var deletePropertyOrThrow = /*@__PURE__*/ requireDeletePropertyOrThrow();
-		var toString = /*@__PURE__*/ requireToString();
-		var fails = /*@__PURE__*/ requireFails();
-		var internalSort = /*@__PURE__*/ requireArraySort();
-		var arrayMethodIsStrict = /*@__PURE__*/ requireArrayMethodIsStrict();
-		var FF = /*@__PURE__*/ requireEnvironmentFfVersion();
-		var IE_OR_EDGE = /*@__PURE__*/ requireEnvironmentIsIeOrEdge();
-		var V8 = /*@__PURE__*/ requireEnvironmentV8Version();
-		var WEBKIT = /*@__PURE__*/ requireEnvironmentWebkitVersion();
+		var globalThis = /*@__PURE__*/ requireGlobalThis();
+		var schedulersFix = /*@__PURE__*/ requireSchedulersFix();
 
-		var test = [];
-		var nativeSort = uncurryThis(test.sort);
-		var push = uncurryThis(test.push);
+		var setInterval = schedulersFix(globalThis.setInterval, true);
 
-		// IE8-
-		var FAILS_ON_UNDEFINED = fails(function () {
-		  test.sort(undefined);
+		// Bun / IE9- setInterval additional parameters fix
+		// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-setinterval
+		$({ global: true, bind: true, forced: globalThis.setInterval !== setInterval }, {
+		  setInterval: setInterval
 		});
-		// V8 bug
-		var FAILS_ON_NULL = fails(function () {
-		  test.sort(null);
-		});
-		// Old WebKit
-		var STRICT_METHOD = arrayMethodIsStrict('sort');
-
-		var STABLE_SORT = !fails(function () {
-		  // feature detection can be too slow, so check engines versions
-		  if (V8) return V8 < 70;
-		  if (FF && FF > 3) return;
-		  if (IE_OR_EDGE) return true;
-		  if (WEBKIT) return WEBKIT < 603;
-
-		  var result = '';
-		  var code, chr, value, index;
-
-		  // generate an array with more 512 elements (Chakra and old V8 fails only in this case)
-		  for (code = 65; code < 76; code++) {
-		    chr = String.fromCharCode(code);
-
-		    switch (code) {
-		      case 66: case 69: case 70: case 72: value = 3; break;
-		      case 68: case 71: value = 4; break;
-		      default: value = 2;
-		    }
-
-		    for (index = 0; index < 47; index++) {
-		      test.push({ k: chr + index, v: value });
-		    }
-		  }
-
-		  test.sort(function (a, b) { return b.v - a.v; });
-
-		  for (index = 0; index < test.length; index++) {
-		    chr = test[index].k.charAt(0);
-		    if (result.charAt(result.length - 1) !== chr) result += chr;
-		  }
-
-		  return result !== 'DGBEFHACIJK';
-		});
-
-		var FORCED = FAILS_ON_UNDEFINED || !FAILS_ON_NULL || !STRICT_METHOD || !STABLE_SORT;
-
-		var getSortCompare = function (comparefn) {
-		  return function (x, y) {
-		    if (y === undefined) return -1;
-		    if (x === undefined) return 1;
-		    if (comparefn !== undefined) return +comparefn(x, y) || 0;
-		    var xString = toString(x);
-		    var yString = toString(y);
-		    return xString === yString ? 0 : xString > yString ? 1 : -1;
-		  };
-		};
-
-		// `Array.prototype.sort` method
-		// https://tc39.es/ecma262/#sec-array.prototype.sort
-		$({ target: 'Array', proto: true, forced: FORCED }, {
-		  sort: function sort(comparefn) {
-		    if (comparefn !== undefined) aCallable(comparefn);
-
-		    var array = toObject(this);
-
-		    if (STABLE_SORT) return comparefn === undefined ? nativeSort(array) : nativeSort(array, comparefn);
-
-		    var items = [];
-		    var arrayLength = lengthOfArrayLike(array);
-		    var itemsLength, index;
-
-		    for (index = 0; index < arrayLength; index++) {
-		      if (index in array) push(items, array[index]);
-		    }
-
-		    internalSort(items, getSortCompare(comparefn));
-
-		    itemsLength = lengthOfArrayLike(items);
-		    index = 0;
-
-		    while (index < itemsLength) array[index] = items[index++];
-		    while (index < arrayLength) deletePropertyOrThrow(array, index++);
-
-		    return array;
-		  }
-		});
-		return es_array_sort;
+		return web_setInterval;
 	}
 
-	var sort$3;
-	var hasRequiredSort$3;
+	var web_setTimeout = {};
 
-	function requireSort$3 () {
-		if (hasRequiredSort$3) return sort$3;
-		hasRequiredSort$3 = 1;
-		requireEs_array_sort();
+	var hasRequiredWeb_setTimeout;
+
+	function requireWeb_setTimeout () {
+		if (hasRequiredWeb_setTimeout) return web_setTimeout;
+		hasRequiredWeb_setTimeout = 1;
+		var $ = /*@__PURE__*/ require_export();
+		var globalThis = /*@__PURE__*/ requireGlobalThis();
+		var schedulersFix = /*@__PURE__*/ requireSchedulersFix();
+
+		var setTimeout = schedulersFix(globalThis.setTimeout, true);
+
+		// Bun / IE9- setTimeout additional parameters fix
+		// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
+		$({ global: true, bind: true, forced: globalThis.setTimeout !== setTimeout }, {
+		  setTimeout: setTimeout
+		});
+		return web_setTimeout;
+	}
+
+	var hasRequiredWeb_timers;
+
+	function requireWeb_timers () {
+		if (hasRequiredWeb_timers) return web_timers;
+		hasRequiredWeb_timers = 1;
+		// TODO: Remove this module from `core-js@4` since it's split to modules listed below
+		requireWeb_setInterval();
+		requireWeb_setTimeout();
+		return web_timers;
+	}
+
+	var setTimeout$2;
+	var hasRequiredSetTimeout$1;
+
+	function requireSetTimeout$1 () {
+		if (hasRequiredSetTimeout$1) return setTimeout$2;
+		hasRequiredSetTimeout$1 = 1;
+		requireWeb_timers();
+		var path = /*@__PURE__*/ requirePath();
+
+		setTimeout$2 = path.setTimeout;
+		return setTimeout$2;
+	}
+
+	var setTimeout$1;
+	var hasRequiredSetTimeout;
+
+	function requireSetTimeout () {
+		if (hasRequiredSetTimeout) return setTimeout$1;
+		hasRequiredSetTimeout = 1;
+		setTimeout$1 = /*@__PURE__*/ requireSetTimeout$1();
+		return setTimeout$1;
+	}
+
+	var setTimeoutExports = requireSetTimeout();
+	var _setTimeout = /*@__PURE__*/getDefaultExportFromCjs(setTimeoutExports);
+
+	var es_array_splice = {};
+
+	var deletePropertyOrThrow;
+	var hasRequiredDeletePropertyOrThrow;
+
+	function requireDeletePropertyOrThrow () {
+		if (hasRequiredDeletePropertyOrThrow) return deletePropertyOrThrow;
+		hasRequiredDeletePropertyOrThrow = 1;
+		var tryToString = /*@__PURE__*/ requireTryToString();
+
+		var $TypeError = TypeError;
+
+		deletePropertyOrThrow = function (O, P) {
+		  if (!delete O[P]) throw new $TypeError('Cannot delete property ' + tryToString(P) + ' of ' + tryToString(O));
+		};
+		return deletePropertyOrThrow;
+	}
+
+	var hasRequiredEs_array_splice;
+
+	function requireEs_array_splice () {
+		if (hasRequiredEs_array_splice) return es_array_splice;
+		hasRequiredEs_array_splice = 1;
+		var $ = /*@__PURE__*/ require_export();
+		var toObject = /*@__PURE__*/ requireToObject();
+		var toAbsoluteIndex = /*@__PURE__*/ requireToAbsoluteIndex();
+		var toIntegerOrInfinity = /*@__PURE__*/ requireToIntegerOrInfinity();
+		var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
+		var setArrayLength = /*@__PURE__*/ requireArraySetLength();
+		var doesNotExceedSafeInteger = /*@__PURE__*/ requireDoesNotExceedSafeInteger();
+		var arraySpeciesCreate = /*@__PURE__*/ requireArraySpeciesCreate();
+		var createProperty = /*@__PURE__*/ requireCreateProperty();
+		var deletePropertyOrThrow = /*@__PURE__*/ requireDeletePropertyOrThrow();
+		var arrayMethodHasSpeciesSupport = /*@__PURE__*/ requireArrayMethodHasSpeciesSupport();
+
+		var HAS_SPECIES_SUPPORT = arrayMethodHasSpeciesSupport('splice');
+
+		var max = Math.max;
+		var min = Math.min;
+
+		// `Array.prototype.splice` method
+		// https://tc39.es/ecma262/#sec-array.prototype.splice
+		// with adding support of @@species
+		$({ target: 'Array', proto: true, forced: !HAS_SPECIES_SUPPORT }, {
+		  splice: function splice(start, deleteCount /* , ...items */) {
+		    var O = toObject(this);
+		    var len = lengthOfArrayLike(O);
+		    var actualStart = toAbsoluteIndex(start, len);
+		    var argumentsLength = arguments.length;
+		    var insertCount, actualDeleteCount, A, k, from, to;
+		    if (argumentsLength === 0) {
+		      insertCount = actualDeleteCount = 0;
+		    } else if (argumentsLength === 1) {
+		      insertCount = 0;
+		      actualDeleteCount = len - actualStart;
+		    } else {
+		      insertCount = argumentsLength - 2;
+		      actualDeleteCount = min(max(toIntegerOrInfinity(deleteCount), 0), len - actualStart);
+		    }
+		    doesNotExceedSafeInteger(len + insertCount - actualDeleteCount);
+		    A = arraySpeciesCreate(O, actualDeleteCount);
+		    for (k = 0; k < actualDeleteCount; k++) {
+		      from = actualStart + k;
+		      if (from in O) createProperty(A, k, O[from]);
+		    }
+		    setArrayLength(A, actualDeleteCount);
+		    if (insertCount < actualDeleteCount) {
+		      for (k = actualStart; k < len - actualDeleteCount; k++) {
+		        from = k + actualDeleteCount;
+		        to = k + insertCount;
+		        if (from in O) O[to] = O[from];
+		        else deletePropertyOrThrow(O, to);
+		      }
+		      for (k = len; k > len - actualDeleteCount + insertCount; k--) deletePropertyOrThrow(O, k - 1);
+		    } else if (insertCount > actualDeleteCount) {
+		      for (k = len - actualDeleteCount; k > actualStart; k--) {
+		        from = k + actualDeleteCount - 1;
+		        to = k + insertCount - 1;
+		        if (from in O) O[to] = O[from];
+		        else deletePropertyOrThrow(O, to);
+		      }
+		    }
+		    for (k = 0; k < insertCount; k++) {
+		      O[k + actualStart] = arguments[k + 2];
+		    }
+		    setArrayLength(O, len - actualDeleteCount + insertCount);
+		    return A;
+		  }
+		});
+		return es_array_splice;
+	}
+
+	var splice$3;
+	var hasRequiredSplice$3;
+
+	function requireSplice$3 () {
+		if (hasRequiredSplice$3) return splice$3;
+		hasRequiredSplice$3 = 1;
+		requireEs_array_splice();
 		var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
 
-		sort$3 = getBuiltInPrototypeMethod('Array', 'sort');
-		return sort$3;
+		splice$3 = getBuiltInPrototypeMethod('Array', 'splice');
+		return splice$3;
 	}
 
-	var sort$2;
-	var hasRequiredSort$2;
+	var splice$2;
+	var hasRequiredSplice$2;
 
-	function requireSort$2 () {
-		if (hasRequiredSort$2) return sort$2;
-		hasRequiredSort$2 = 1;
+	function requireSplice$2 () {
+		if (hasRequiredSplice$2) return splice$2;
+		hasRequiredSplice$2 = 1;
 		var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
-		var method = /*@__PURE__*/ requireSort$3();
+		var method = /*@__PURE__*/ requireSplice$3();
 
 		var ArrayPrototype = Array.prototype;
 
-		sort$2 = function (it) {
-		  var own = it.sort;
-		  return it === ArrayPrototype || (isPrototypeOf(ArrayPrototype, it) && own === ArrayPrototype.sort) ? method : own;
+		splice$2 = function (it) {
+		  var own = it.splice;
+		  return it === ArrayPrototype || (isPrototypeOf(ArrayPrototype, it) && own === ArrayPrototype.splice) ? method : own;
 		};
-		return sort$2;
+		return splice$2;
 	}
 
-	var sort$1;
-	var hasRequiredSort$1;
+	var splice$1;
+	var hasRequiredSplice$1;
 
-	function requireSort$1 () {
-		if (hasRequiredSort$1) return sort$1;
-		hasRequiredSort$1 = 1;
-		var parent = /*@__PURE__*/ requireSort$2();
+	function requireSplice$1 () {
+		if (hasRequiredSplice$1) return splice$1;
+		hasRequiredSplice$1 = 1;
+		var parent = /*@__PURE__*/ requireSplice$2();
 
-		sort$1 = parent;
-		return sort$1;
+		splice$1 = parent;
+		return splice$1;
 	}
 
-	var sort;
-	var hasRequiredSort;
+	var splice;
+	var hasRequiredSplice;
 
-	function requireSort () {
-		if (hasRequiredSort) return sort;
-		hasRequiredSort = 1;
-		sort = /*@__PURE__*/ requireSort$1();
-		return sort;
+	function requireSplice () {
+		if (hasRequiredSplice) return splice;
+		hasRequiredSplice = 1;
+		splice = /*@__PURE__*/ requireSplice$1();
+		return splice;
 	}
 
-	var sortExports = requireSort();
-	var _sortInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(sortExports);
+	var spliceExports = requireSplice();
+	var _spliceInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(spliceExports);
 
 	var isArray;
 	var hasRequiredIsArray;
@@ -16221,6 +16410,269 @@
 
 	var keysExports = requireKeys();
 	var _Object$keys = /*@__PURE__*/getDefaultExportFromCjs(keysExports);
+
+	var es_array_sort = {};
+
+	var arraySort;
+	var hasRequiredArraySort;
+
+	function requireArraySort () {
+		if (hasRequiredArraySort) return arraySort;
+		hasRequiredArraySort = 1;
+		var arraySlice = /*@__PURE__*/ requireArraySlice();
+
+		var floor = Math.floor;
+
+		var sort = function (array, comparefn) {
+		  var length = array.length;
+
+		  if (length < 8) {
+		    // insertion sort
+		    var i = 1;
+		    var element, j;
+
+		    while (i < length) {
+		      j = i;
+		      element = array[i];
+		      while (j && comparefn(array[j - 1], element) > 0) {
+		        array[j] = array[--j];
+		      }
+		      if (j !== i++) array[j] = element;
+		    }
+		  } else {
+		    // merge sort
+		    var middle = floor(length / 2);
+		    var left = sort(arraySlice(array, 0, middle), comparefn);
+		    var right = sort(arraySlice(array, middle), comparefn);
+		    var llength = left.length;
+		    var rlength = right.length;
+		    var lindex = 0;
+		    var rindex = 0;
+
+		    while (lindex < llength || rindex < rlength) {
+		      array[lindex + rindex] = (lindex < llength && rindex < rlength)
+		        ? comparefn(left[lindex], right[rindex]) <= 0 ? left[lindex++] : right[rindex++]
+		        : lindex < llength ? left[lindex++] : right[rindex++];
+		    }
+		  }
+
+		  return array;
+		};
+
+		arraySort = sort;
+		return arraySort;
+	}
+
+	var environmentFfVersion;
+	var hasRequiredEnvironmentFfVersion;
+
+	function requireEnvironmentFfVersion () {
+		if (hasRequiredEnvironmentFfVersion) return environmentFfVersion;
+		hasRequiredEnvironmentFfVersion = 1;
+		var userAgent = /*@__PURE__*/ requireEnvironmentUserAgent();
+
+		var firefox = userAgent.match(/firefox\/(\d+)/i);
+
+		environmentFfVersion = !!firefox && +firefox[1];
+		return environmentFfVersion;
+	}
+
+	var environmentIsIeOrEdge;
+	var hasRequiredEnvironmentIsIeOrEdge;
+
+	function requireEnvironmentIsIeOrEdge () {
+		if (hasRequiredEnvironmentIsIeOrEdge) return environmentIsIeOrEdge;
+		hasRequiredEnvironmentIsIeOrEdge = 1;
+		var UA = /*@__PURE__*/ requireEnvironmentUserAgent();
+
+		environmentIsIeOrEdge = /MSIE|Trident/.test(UA);
+		return environmentIsIeOrEdge;
+	}
+
+	var environmentWebkitVersion;
+	var hasRequiredEnvironmentWebkitVersion;
+
+	function requireEnvironmentWebkitVersion () {
+		if (hasRequiredEnvironmentWebkitVersion) return environmentWebkitVersion;
+		hasRequiredEnvironmentWebkitVersion = 1;
+		var userAgent = /*@__PURE__*/ requireEnvironmentUserAgent();
+
+		var webkit = userAgent.match(/AppleWebKit\/(\d+)\./);
+
+		environmentWebkitVersion = !!webkit && +webkit[1];
+		return environmentWebkitVersion;
+	}
+
+	var hasRequiredEs_array_sort;
+
+	function requireEs_array_sort () {
+		if (hasRequiredEs_array_sort) return es_array_sort;
+		hasRequiredEs_array_sort = 1;
+		var $ = /*@__PURE__*/ require_export();
+		var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
+		var aCallable = /*@__PURE__*/ requireACallable();
+		var toObject = /*@__PURE__*/ requireToObject();
+		var lengthOfArrayLike = /*@__PURE__*/ requireLengthOfArrayLike();
+		var deletePropertyOrThrow = /*@__PURE__*/ requireDeletePropertyOrThrow();
+		var toString = /*@__PURE__*/ requireToString();
+		var fails = /*@__PURE__*/ requireFails();
+		var internalSort = /*@__PURE__*/ requireArraySort();
+		var arrayMethodIsStrict = /*@__PURE__*/ requireArrayMethodIsStrict();
+		var FF = /*@__PURE__*/ requireEnvironmentFfVersion();
+		var IE_OR_EDGE = /*@__PURE__*/ requireEnvironmentIsIeOrEdge();
+		var V8 = /*@__PURE__*/ requireEnvironmentV8Version();
+		var WEBKIT = /*@__PURE__*/ requireEnvironmentWebkitVersion();
+
+		var test = [];
+		var nativeSort = uncurryThis(test.sort);
+		var push = uncurryThis(test.push);
+
+		// IE8-
+		var FAILS_ON_UNDEFINED = fails(function () {
+		  test.sort(undefined);
+		});
+		// V8 bug
+		var FAILS_ON_NULL = fails(function () {
+		  test.sort(null);
+		});
+		// Old WebKit
+		var STRICT_METHOD = arrayMethodIsStrict('sort');
+
+		var STABLE_SORT = !fails(function () {
+		  // feature detection can be too slow, so check engines versions
+		  if (V8) return V8 < 70;
+		  if (FF && FF > 3) return;
+		  if (IE_OR_EDGE) return true;
+		  if (WEBKIT) return WEBKIT < 603;
+
+		  var result = '';
+		  var code, chr, value, index;
+
+		  // generate an array with more 512 elements (Chakra and old V8 fails only in this case)
+		  for (code = 65; code < 76; code++) {
+		    chr = String.fromCharCode(code);
+
+		    switch (code) {
+		      case 66: case 69: case 70: case 72: value = 3; break;
+		      case 68: case 71: value = 4; break;
+		      default: value = 2;
+		    }
+
+		    for (index = 0; index < 47; index++) {
+		      test.push({ k: chr + index, v: value });
+		    }
+		  }
+
+		  test.sort(function (a, b) { return b.v - a.v; });
+
+		  for (index = 0; index < test.length; index++) {
+		    chr = test[index].k.charAt(0);
+		    if (result.charAt(result.length - 1) !== chr) result += chr;
+		  }
+
+		  return result !== 'DGBEFHACIJK';
+		});
+
+		var FORCED = FAILS_ON_UNDEFINED || !FAILS_ON_NULL || !STRICT_METHOD || !STABLE_SORT;
+
+		var getSortCompare = function (comparefn) {
+		  return function (x, y) {
+		    if (y === undefined) return -1;
+		    if (x === undefined) return 1;
+		    if (comparefn !== undefined) return +comparefn(x, y) || 0;
+		    var xString = toString(x);
+		    var yString = toString(y);
+		    return xString === yString ? 0 : xString > yString ? 1 : -1;
+		  };
+		};
+
+		// `Array.prototype.sort` method
+		// https://tc39.es/ecma262/#sec-array.prototype.sort
+		$({ target: 'Array', proto: true, forced: FORCED }, {
+		  sort: function sort(comparefn) {
+		    if (comparefn !== undefined) aCallable(comparefn);
+
+		    var array = toObject(this);
+
+		    if (STABLE_SORT) return comparefn === undefined ? nativeSort(array) : nativeSort(array, comparefn);
+
+		    var items = [];
+		    var arrayLength = lengthOfArrayLike(array);
+		    var itemsLength, index;
+
+		    for (index = 0; index < arrayLength; index++) {
+		      if (index in array) push(items, array[index]);
+		    }
+
+		    internalSort(items, getSortCompare(comparefn));
+
+		    itemsLength = lengthOfArrayLike(items);
+		    index = 0;
+
+		    while (index < itemsLength) array[index] = items[index++];
+		    while (index < arrayLength) deletePropertyOrThrow(array, index++);
+
+		    return array;
+		  }
+		});
+		return es_array_sort;
+	}
+
+	var sort$3;
+	var hasRequiredSort$3;
+
+	function requireSort$3 () {
+		if (hasRequiredSort$3) return sort$3;
+		hasRequiredSort$3 = 1;
+		requireEs_array_sort();
+		var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
+
+		sort$3 = getBuiltInPrototypeMethod('Array', 'sort');
+		return sort$3;
+	}
+
+	var sort$2;
+	var hasRequiredSort$2;
+
+	function requireSort$2 () {
+		if (hasRequiredSort$2) return sort$2;
+		hasRequiredSort$2 = 1;
+		var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
+		var method = /*@__PURE__*/ requireSort$3();
+
+		var ArrayPrototype = Array.prototype;
+
+		sort$2 = function (it) {
+		  var own = it.sort;
+		  return it === ArrayPrototype || (isPrototypeOf(ArrayPrototype, it) && own === ArrayPrototype.sort) ? method : own;
+		};
+		return sort$2;
+	}
+
+	var sort$1;
+	var hasRequiredSort$1;
+
+	function requireSort$1 () {
+		if (hasRequiredSort$1) return sort$1;
+		hasRequiredSort$1 = 1;
+		var parent = /*@__PURE__*/ requireSort$2();
+
+		sort$1 = parent;
+		return sort$1;
+	}
+
+	var sort;
+	var hasRequiredSort;
+
+	function requireSort () {
+		if (hasRequiredSort) return sort;
+		hasRequiredSort = 1;
+		sort = /*@__PURE__*/ requireSort$1();
+		return sort;
+	}
+
+	var sortExports = requireSort();
+	var _sortInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(sortExports);
 
 	var values$6;
 	var hasRequiredValues$6;
@@ -16707,90 +17159,6 @@
 
 	var nowExports = requireNow();
 	var _Date$now = /*@__PURE__*/getDefaultExportFromCjs(nowExports);
-
-	var es_array_reverse = {};
-
-	var hasRequiredEs_array_reverse;
-
-	function requireEs_array_reverse () {
-		if (hasRequiredEs_array_reverse) return es_array_reverse;
-		hasRequiredEs_array_reverse = 1;
-		var $ = /*@__PURE__*/ require_export();
-		var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThis();
-		var isArray = /*@__PURE__*/ requireIsArray$6();
-
-		var nativeReverse = uncurryThis([].reverse);
-		var test = [1, 2];
-
-		// `Array.prototype.reverse` method
-		// https://tc39.es/ecma262/#sec-array.prototype.reverse
-		// fix for Safari 12.0 bug
-		// https://bugs.webkit.org/show_bug.cgi?id=188794
-		$({ target: 'Array', proto: true, forced: String(test) === String(test.reverse()) }, {
-		  reverse: function reverse() {
-		    // eslint-disable-next-line no-self-assign -- dirty hack
-		    if (isArray(this)) this.length = this.length;
-		    return nativeReverse(this);
-		  }
-		});
-		return es_array_reverse;
-	}
-
-	var reverse$3;
-	var hasRequiredReverse$3;
-
-	function requireReverse$3 () {
-		if (hasRequiredReverse$3) return reverse$3;
-		hasRequiredReverse$3 = 1;
-		requireEs_array_reverse();
-		var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
-
-		reverse$3 = getBuiltInPrototypeMethod('Array', 'reverse');
-		return reverse$3;
-	}
-
-	var reverse$2;
-	var hasRequiredReverse$2;
-
-	function requireReverse$2 () {
-		if (hasRequiredReverse$2) return reverse$2;
-		hasRequiredReverse$2 = 1;
-		var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
-		var method = /*@__PURE__*/ requireReverse$3();
-
-		var ArrayPrototype = Array.prototype;
-
-		reverse$2 = function (it) {
-		  var own = it.reverse;
-		  return it === ArrayPrototype || (isPrototypeOf(ArrayPrototype, it) && own === ArrayPrototype.reverse) ? method : own;
-		};
-		return reverse$2;
-	}
-
-	var reverse$1;
-	var hasRequiredReverse$1;
-
-	function requireReverse$1 () {
-		if (hasRequiredReverse$1) return reverse$1;
-		hasRequiredReverse$1 = 1;
-		var parent = /*@__PURE__*/ requireReverse$2();
-
-		reverse$1 = parent;
-		return reverse$1;
-	}
-
-	var reverse;
-	var hasRequiredReverse;
-
-	function requireReverse () {
-		if (hasRequiredReverse) return reverse;
-		hasRequiredReverse = 1;
-		reverse = /*@__PURE__*/ requireReverse$1();
-		return reverse;
-	}
-
-	var reverseExports = requireReverse();
-	var _reverseInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(reverseExports);
 
 	var es_array_includes = {};
 
@@ -17472,7 +17840,8 @@
 
 		// `Array.prototype.fill` method implementation
 		// https://tc39.es/ecma262/#sec-array.prototype.fill
-		arrayFill = function fill(value /* , start = 0, end = @length */) {
+		// eslint-disable-next-line es/no-array-prototype-fill -- fallback included
+		arrayFill = [].fill || function fill(value /* , start = 0, end = @length */) {
 		  var O = toObject(this);
 		  var length = lengthOfArrayLike(O);
 		  var argumentsLength = arguments.length;
@@ -21018,8 +21387,8 @@
 	 */
 	Activator$1.prototype.destroy = function () {
 	  this.deactivate();
-	  for (const callback of _reverseInstanceProperty(_context2 = _spliceInstanceProperty(_context3 = this._cleanupQueue).call(_context3, 0)).call(_context2)) {
-	    var _context2, _context3;
+	  for (const callback of _spliceInstanceProperty(_context2 = this._cleanupQueue).call(_context2, 0).toReversed()) {
+	    var _context2;
 	    callback();
 	  }
 	};
@@ -21351,8 +21720,8 @@
 	          copyOrDelete(a, b, prop, allowDeletion);
 	        }
 	      } else if (_Array$isArray(b[prop])) {
-	        var _context4;
-	        a[prop] = _sliceInstanceProperty(_context4 = b[prop]).call(_context4);
+	        var _context3;
+	        a[prop] = _sliceInstanceProperty(_context3 = b[prop]).call(_context3);
 	      } else {
 	        copyOrDelete(a, b, prop, allowDeletion);
 	      }
@@ -21744,8 +22113,8 @@
 	 * @returns Hex color string (for example: '#0acdc0').
 	 */
 	function RGBToHex(red, green, blue) {
-	  var _context5;
-	  return "#" + _sliceInstanceProperty(_context5 = ((1 << 24) + (red << 16) + (green << 8) + blue).toString(16)).call(_context5, 1);
+	  var _context4;
+	  return "#" + _sliceInstanceProperty(_context4 = ((1 << 24) + (red << 16) + (green << 8) + blue).toString(16)).call(_context4, 1);
 	}
 	/**
 	 * Parse a color property into an object with border, background, and highlight colors.
@@ -21757,8 +22126,8 @@
 	  if (isString(inputColor)) {
 	    let colorStr = inputColor;
 	    if (isValidRGB(colorStr)) {
-	      var _context6;
-	      const rgb = _mapInstanceProperty(_context6 = colorStr.substr(4).substr(0, colorStr.length - 5).split(",")).call(_context6, function (value) {
+	      var _context5;
+	      const rgb = _mapInstanceProperty(_context5 = colorStr.substr(4).substr(0, colorStr.length - 5).split(",")).call(_context5, function (value) {
 	        return _parseInt(value);
 	      });
 	      colorStr = RGBToHex(rgb[0], rgb[1], rgb[2]);
@@ -22925,7 +23294,7 @@
 	   * @private
 	   */
 	  _create() {
-	    var _context7, _context8, _context9, _context0;
+	    var _context6, _context7, _context8, _context9;
 	    this.frame = document.createElement("div");
 	    this.frame.className = "vis-color-picker";
 	    this.colorPickerDiv = document.createElement("div");
@@ -22958,7 +23327,7 @@
 	      this.opacityRange.type = "range"; // Not supported on IE9
 	      this.opacityRange.min = "0";
 	      this.opacityRange.max = "100";
-	    } catch (err) {
+	    } catch (_unused) {
 	      // TODO: Add some error handling.
 	    }
 	    this.opacityRange.value = "100";
@@ -22968,7 +23337,7 @@
 	      this.brightnessRange.type = "range"; // Not supported on IE9
 	      this.brightnessRange.min = "0";
 	      this.brightnessRange.max = "100";
-	    } catch (err) {
+	    } catch (_unused2) {
 	      // TODO: Add some error handling.
 	    }
 	    this.brightnessRange.value = "100";
@@ -23003,19 +23372,19 @@
 	    this.cancelButton = document.createElement("div");
 	    this.cancelButton.className = "vis-button vis-cancel";
 	    this.cancelButton.innerText = "cancel";
-	    this.cancelButton.onclick = _bindInstanceProperty(_context7 = this._hide).call(_context7, this, false);
+	    this.cancelButton.onclick = _bindInstanceProperty(_context6 = this._hide).call(_context6, this, false);
 	    this.applyButton = document.createElement("div");
 	    this.applyButton.className = "vis-button vis-apply";
 	    this.applyButton.innerText = "apply";
-	    this.applyButton.onclick = _bindInstanceProperty(_context8 = this._apply).call(_context8, this);
+	    this.applyButton.onclick = _bindInstanceProperty(_context7 = this._apply).call(_context7, this);
 	    this.saveButton = document.createElement("div");
 	    this.saveButton.className = "vis-button vis-save";
 	    this.saveButton.innerText = "save";
-	    this.saveButton.onclick = _bindInstanceProperty(_context9 = this._save).call(_context9, this);
+	    this.saveButton.onclick = _bindInstanceProperty(_context8 = this._save).call(_context8, this);
 	    this.loadButton = document.createElement("div");
 	    this.loadButton.className = "vis-button vis-load";
 	    this.loadButton.innerText = "load last";
-	    this.loadButton.onclick = _bindInstanceProperty(_context0 = this._loadLast).call(_context0, this);
+	    this.loadButton.onclick = _bindInstanceProperty(_context9 = this._loadLast).call(_context9, this);
 	    this.frame.appendChild(this.colorPickerDiv);
 	    this.frame.appendChild(this.arrowDiv);
 	    this.frame.appendChild(this.brightnessLabel);
@@ -23467,7 +23836,7 @@
 	      range.type = "range"; // not supported on IE9
 	      range.min = min;
 	      range.max = max;
-	    } catch (err) {
+	    } catch (_unused3) {
 	      // TODO: Add some error handling.
 	    }
 	    range.step = step;
@@ -24206,6 +24575,7 @@
 	    let closestMatchPath = [];
 	    const lowerCaseOption = option.toLowerCase();
 	    let indexMatch = undefined;
+	    // oxlint-disable-next-line guard-for-in -- Options use prototype inheritance to override defaults, parent options, etc.
 	    for (const op in options) {
 	      let distance;
 	      if (options[op].__type__ !== undefined && recursive === true) {
@@ -24217,8 +24587,8 @@
 	          indexMatch = result.indexMatch;
 	        }
 	      } else {
-	        var _context1;
-	        if (_indexOfInstanceProperty(_context1 = op.toLowerCase()).call(_context1, lowerCaseOption) !== -1) {
+	        var _context0;
+	        if (_indexOfInstanceProperty(_context0 = op.toLowerCase()).call(_context0, lowerCaseOption) !== -1) {
 	          indexMatch = op;
 	        }
 	        distance = Validator.levenshteinDistance(option, op);
@@ -24448,7 +24818,7 @@
 	}
 
 	function ownKeys$1(e, r) { var t = _Object$keys(e); if (_Object$getOwnPropertySymbols) { var o = _Object$getOwnPropertySymbols(e); r && (o = _filterInstanceProperty(o).call(o, function (r) { return _Object$getOwnPropertyDescriptor(e, r).enumerable; })), t.push.apply(t, o); } return t; }
-	function _objectSpread$1(e) { for (var r = 1; r < arguments.length; r++) { var _context21, _context22; var t = null != arguments[r] ? arguments[r] : {}; r % 2 ? _forEachInstanceProperty(_context21 = ownKeys$1(Object(t), true)).call(_context21, function (r) { _defineProperty(e, r, t[r]); }) : _Object$getOwnPropertyDescriptors ? _Object$defineProperties(e, _Object$getOwnPropertyDescriptors(t)) : _forEachInstanceProperty(_context22 = ownKeys$1(Object(t))).call(_context22, function (r) { _Object$defineProperty(e, r, _Object$getOwnPropertyDescriptor(t, r)); }); } return e; }
+	function _objectSpread$1(e) { for (var r = 1; r < arguments.length; r++) { var _context20, _context21; var t = null != arguments[r] ? arguments[r] : {}; r % 2 ? _forEachInstanceProperty(_context20 = ownKeys$1(Object(t), true)).call(_context20, function (r) { _defineProperty(e, r, t[r]); }) : _Object$getOwnPropertyDescriptors ? _Object$defineProperties(e, _Object$getOwnPropertyDescriptors(t)) : _forEachInstanceProperty(_context21 = ownKeys$1(Object(t))).call(_context21, function (r) { _Object$defineProperty(e, r, _Object$getOwnPropertyDescriptor(t, r)); }); } return e; }
 
 	/**
 	 * Create new data pipe.
@@ -24657,167 +25027,6 @@
 	}
 
 	/**
-	 * A queue.
-	 * @typeParam T - The type of method names to be replaced by queued versions.
-	 */
-	class Queue {
-	  /**
-	   * Construct a new Queue.
-	   * @param options - Queue configuration.
-	   */
-	  constructor(options) {
-	    /** Delay in milliseconds. If defined the queue will be periodically flushed. */
-	    _defineProperty(this, "delay", void 0);
-	    /** Maximum number of entries in the queue before it will be flushed. */
-	    _defineProperty(this, "max", void 0);
-	    _defineProperty(this, "_queue", []);
-	    _defineProperty(this, "_timeout", null);
-	    _defineProperty(this, "_extended", null);
-	    // options
-	    this.delay = null;
-	    this.max = Infinity;
-	    this.setOptions(options);
-	  }
-	  /**
-	   * Update the configuration of the queue.
-	   * @param options - Queue configuration.
-	   */
-	  setOptions(options) {
-	    if (options && typeof options.delay !== "undefined") {
-	      this.delay = options.delay;
-	    }
-	    if (options && typeof options.max !== "undefined") {
-	      this.max = options.max;
-	    }
-	    this._flushIfNeeded();
-	  }
-	  /**
-	   * Extend an object with queuing functionality.
-	   * The object will be extended with a function flush, and the methods provided in options.replace will be replaced with queued ones.
-	   * @param object - The object to be extended.
-	   * @param options - Additional options.
-	   * @returns The created queue.
-	   */
-	  static extend(object, options) {
-	    const queue = new Queue(options);
-	    if (object.flush !== undefined) {
-	      throw new Error("Target object already has a property flush");
-	    }
-	    object.flush = () => {
-	      queue.flush();
-	    };
-	    const methods = [{
-	      name: "flush",
-	      original: undefined
-	    }];
-	    if (options && options.replace) {
-	      for (let i = 0; i < options.replace.length; i++) {
-	        const name = options.replace[i];
-	        methods.push({
-	          name: name,
-	          // @TODO: better solution?
-	          original: object[name]
-	        });
-	        // @TODO: better solution?
-	        queue.replace(object, name);
-	      }
-	    }
-	    queue._extended = {
-	      object: object,
-	      methods: methods
-	    };
-	    return queue;
-	  }
-	  /**
-	   * Destroy the queue. The queue will first flush all queued actions, and in case it has extended an object, will restore the original object.
-	   */
-	  destroy() {
-	    this.flush();
-	    if (this._extended) {
-	      const object = this._extended.object;
-	      const methods = this._extended.methods;
-	      for (let i = 0; i < methods.length; i++) {
-	        const method = methods[i];
-	        if (method.original) {
-	          // @TODO: better solution?
-	          object[method.name] = method.original;
-	        } else {
-	          // @TODO: better solution?
-	          delete object[method.name];
-	        }
-	      }
-	      this._extended = null;
-	    }
-	  }
-	  /**
-	   * Replace a method on an object with a queued version.
-	   * @param object - Object having the method.
-	   * @param method - The method name.
-	   */
-	  replace(object, method) {
-	    /* eslint-disable-next-line @typescript-eslint/no-this-alias -- Function this is necessary in the function bellow, so class this has to be saved into a variable here. */
-	    const me = this;
-	    const original = object[method];
-	    if (!original) {
-	      throw new Error("Method " + method + " undefined");
-	    }
-	    object[method] = function () {
-	      for (var _len = arguments.length, args = new Array(_len), _key = 0; _key < _len; _key++) {
-	        args[_key] = arguments[_key];
-	      }
-	      // add this call to the queue
-	      me.queue({
-	        args: args,
-	        fn: original,
-	        context: this
-	      });
-	    };
-	  }
-	  /**
-	   * Queue a call.
-	   * @param entry - The function or entry to be queued.
-	   */
-	  queue(entry) {
-	    if (typeof entry === "function") {
-	      this._queue.push({
-	        fn: entry
-	      });
-	    } else {
-	      this._queue.push(entry);
-	    }
-	    this._flushIfNeeded();
-	  }
-	  /**
-	   * Check whether the queue needs to be flushed.
-	   */
-	  _flushIfNeeded() {
-	    // flush when the maximum is exceeded.
-	    if (this._queue.length > this.max) {
-	      this.flush();
-	    }
-	    // flush after a period of inactivity when a delay is configured
-	    if (this._timeout != null) {
-	      clearTimeout(this._timeout);
-	      this._timeout = null;
-	    }
-	    if (this.queue.length > 0 && typeof this.delay === "number") {
-	      this._timeout = _setTimeout(() => {
-	        this.flush();
-	      }, this.delay);
-	    }
-	  }
-	  /**
-	   * Flush all queued calls
-	   */
-	  flush() {
-	    var _context5, _context6;
-	    _forEachInstanceProperty(_context5 = _spliceInstanceProperty(_context6 = this._queue).call(_context6, 0)).call(_context5, entry => {
-	      entry.fn.apply(entry.context || entry.fn, entry.args || []);
-	    });
-	  }
-	}
-
-	/**
 	 * {@link DataSet} code that can be reused in {@link DataView} or other similar implementations of {@link DataInterface}.
 	 * @typeParam Item - Item type that may or may not have an id.
 	 * @typeParam IdProp - Name of the property that contains the id.
@@ -24846,11 +25055,11 @@
 	   * @param senderId - Id of the sender.
 	   */
 	  _trigger(event, payload, senderId) {
-	    var _context7;
+	    var _context5;
 	    if (event === "*") {
 	      throw new Error("Cannot trigger event *");
 	    }
-	    _forEachInstanceProperty(_context7 = [...this._subscribers[event], ...this._subscribers["*"]]).call(_context7, subscriber => {
+	    _forEachInstanceProperty(_context5 = [...this._subscribers[event], ...this._subscribers["*"]]).call(_context5, subscriber => {
 	      subscriber(event, payload, senderId != null ? senderId : null);
 	    });
 	  }
@@ -24873,8 +25082,8 @@
 	   * @param callback - Callback method.
 	   */
 	  off(event, callback) {
-	    var _context8;
-	    this._subscribers[event] = _filterInstanceProperty(_context8 = this._subscribers[event]).call(_context8, subscriber => subscriber !== callback);
+	    var _context6;
+	    this._subscribers[event] = _filterInstanceProperty(_context6 = this._subscribers[event]).call(_context6, subscriber => subscriber !== callback);
 	  }
 	}
 
@@ -24944,8 +25153,8 @@
 	   * @returns The array with all ids from this stream.
 	   */
 	  toIdArray() {
-	    var _context9;
-	    return _mapInstanceProperty(_context9 = [...this._pairs]).call(_context9, pair => pair[0]);
+	    var _context7;
+	    return _mapInstanceProperty(_context7 = [...this._pairs]).call(_context7, pair => pair[0]);
 	  }
 	  /**
 	   * Return an array containing all the items in this stream.
@@ -24954,8 +25163,8 @@
 	   * @returns The array with all items from this stream.
 	   */
 	  toItemArray() {
-	    var _context0;
-	    return _mapInstanceProperty(_context0 = [...this._pairs]).call(_context0, pair => pair[1]);
+	    var _context8;
+	    return _mapInstanceProperty(_context8 = [...this._pairs]).call(_context8, pair => pair[1]);
 	  }
 	  /**
 	   * Return an array containing all the entries in this stream.
@@ -25167,18 +25376,176 @@
 	   */
 	  sort(callback) {
 	    return new DataStream({
-	      [_Symbol$iterator]: () => {
-	        var _context1;
-	        return _getIterator(_sortInstanceProperty(_context1 = [...this._pairs]).call(_context1, (_ref19, _ref20) => {
-	          let _ref21 = _slicedToArray(_ref19, 2),
-	            idA = _ref21[0],
-	            itemA = _ref21[1];
-	          let _ref22 = _slicedToArray(_ref20, 2),
-	            idB = _ref22[0],
-	            itemB = _ref22[1];
-	          return callback(itemA, itemB, idA, idB);
-	        }));
+	      [_Symbol$iterator]: () => _getIterator([...this._pairs].toSorted((_ref19, _ref20) => {
+	        let _ref21 = _slicedToArray(_ref19, 2),
+	          idA = _ref21[0],
+	          itemA = _ref21[1];
+	        let _ref22 = _slicedToArray(_ref20, 2),
+	          idB = _ref22[0],
+	          itemB = _ref22[1];
+	        return callback(itemA, itemB, idA, idB);
+	      }))
+	    });
+	  }
+	}
+
+	/**
+	 * A queue.
+	 * @typeParam T - The type of method names to be replaced by queued versions.
+	 */
+	class Queue {
+	  /**
+	   * Construct a new Queue.
+	   * @param options - Queue configuration.
+	   */
+	  constructor(options) {
+	    /** Delay in milliseconds. If defined the queue will be periodically flushed. */
+	    _defineProperty(this, "delay", void 0);
+	    /** Maximum number of entries in the queue before it will be flushed. */
+	    _defineProperty(this, "max", void 0);
+	    _defineProperty(this, "_queue", []);
+	    _defineProperty(this, "_timeout", null);
+	    _defineProperty(this, "_extended", null);
+	    // options
+	    this.delay = null;
+	    this.max = Infinity;
+	    this.setOptions(options);
+	  }
+	  /**
+	   * Update the configuration of the queue.
+	   * @param options - Queue configuration.
+	   */
+	  setOptions(options) {
+	    if (options && typeof options.delay !== "undefined") {
+	      this.delay = options.delay;
+	    }
+	    if (options && typeof options.max !== "undefined") {
+	      this.max = options.max;
+	    }
+	    this._flushIfNeeded();
+	  }
+	  /**
+	   * Extend an object with queuing functionality.
+	   * The object will be extended with a function flush, and the methods provided in options.replace will be replaced with queued ones.
+	   * @param object - The object to be extended.
+	   * @param options - Additional options.
+	   * @returns The created queue.
+	   */
+	  static extend(object, options) {
+	    const queue = new Queue(options);
+	    if (object.flush !== undefined) {
+	      throw new Error("Target object already has a property flush");
+	    }
+	    object.flush = () => {
+	      queue.flush();
+	    };
+	    const methods = [{
+	      name: "flush",
+	      original: undefined
+	    }];
+	    if (options && options.replace) {
+	      for (let i = 0; i < options.replace.length; i++) {
+	        const name = options.replace[i];
+	        methods.push({
+	          name: name,
+	          // @TODO: better solution?
+	          original: object[name]
+	        });
+	        // @TODO: better solution?
+	        queue.replace(object, name);
 	      }
+	    }
+	    queue._extended = {
+	      object: object,
+	      methods: methods
+	    };
+	    return queue;
+	  }
+	  /**
+	   * Destroy the queue. The queue will first flush all queued actions, and in case it has extended an object, will restore the original object.
+	   */
+	  destroy() {
+	    this.flush();
+	    if (this._extended) {
+	      const object = this._extended.object;
+	      const methods = this._extended.methods;
+	      for (let i = 0; i < methods.length; i++) {
+	        const method = methods[i];
+	        if (method.original) {
+	          // @TODO: better solution?
+	          object[method.name] = method.original;
+	        } else {
+	          // @TODO: better solution?
+	          delete object[method.name];
+	        }
+	      }
+	      this._extended = null;
+	    }
+	  }
+	  /**
+	   * Replace a method on an object with a queued version.
+	   * @param object - Object having the method.
+	   * @param method - The method name.
+	   */
+	  replace(object, method) {
+	    /* eslint-disable-next-line @typescript-eslint/no-this-alias -- Function this is necessary in the function bellow, so class this has to be saved into a variable here. */
+	    const me = this;
+	    const original = object[method];
+	    if (!original) {
+	      throw new Error("Method " + method + " undefined");
+	    }
+	    object[method] = function () {
+	      for (var _len = arguments.length, args = new Array(_len), _key = 0; _key < _len; _key++) {
+	        args[_key] = arguments[_key];
+	      }
+	      // add this call to the queue
+	      me.queue({
+	        args: args,
+	        fn: original,
+	        context: this
+	      });
+	    };
+	  }
+	  /**
+	   * Queue a call.
+	   * @param entry - The function or entry to be queued.
+	   */
+	  queue(entry) {
+	    if (typeof entry === "function") {
+	      this._queue.push({
+	        fn: entry
+	      });
+	    } else {
+	      this._queue.push(entry);
+	    }
+	    this._flushIfNeeded();
+	  }
+	  /**
+	   * Check whether the queue needs to be flushed.
+	   */
+	  _flushIfNeeded() {
+	    // flush when the maximum is exceeded.
+	    if (this._queue.length > this.max) {
+	      this.flush();
+	    }
+	    // flush after a period of inactivity when a delay is configured
+	    if (this._timeout != null) {
+	      clearTimeout(this._timeout);
+	      this._timeout = null;
+	    }
+	    if (this.queue.length > 0 && typeof this.delay === "number") {
+	      this._timeout = _setTimeout(() => {
+	        this.flush();
+	      }, this.delay);
+	    }
+	  }
+	  /**
+	   * Flush all queued calls
+	   */
+	  flush() {
+	    var _context9, _context0;
+	    _forEachInstanceProperty(_context9 = _spliceInstanceProperty(_context0 = this._queue).call(_context0, 0)).call(_context9, entry => {
+	      entry.fn.apply(entry.context || entry.fn, entry.args || []);
 	    });
 	  }
 	}
@@ -25496,11 +25863,11 @@
 	   * @throws When the supplied data is neither an item nor an array of items, when the ids are missing.
 	   */
 	  updateOnly(data, senderId) {
-	    var _context10;
+	    var _context1;
 	    if (!_Array$isArray(data)) {
 	      data = [data];
 	    }
-	    const updateEventData = _mapInstanceProperty(_context10 = _mapInstanceProperty(data).call(data, update => {
+	    const updateEventData = _mapInstanceProperty(_context1 = _mapInstanceProperty(data).call(data, update => {
 	      const oldData = this._data.get(update[this._idProp]);
 	      if (oldData == null) {
 	        throw new Error("Updating non-existent items is not allowed.");
@@ -25509,7 +25876,7 @@
 	        oldData,
 	        update
 	      };
-	    })).call(_context10, _ref23 => {
+	    })).call(_context1, _ref23 => {
 	      let oldData = _ref23.oldData,
 	        update = _ref23.update;
 	      const id = oldData[this._idProp];
@@ -25594,9 +25961,9 @@
 	        }
 	      }
 	    } else {
-	      var _context11;
+	      var _context10;
 	      // return all items
-	      itemIds = [..._keysInstanceProperty(_context11 = this._data).call(_context11)];
+	      itemIds = [..._keysInstanceProperty(_context10 = this._data).call(_context10)];
 	      for (let i = 0, len = itemIds.length; i < len; i++) {
 	        itemId = itemIds[i];
 	        item = this._data.get(itemId);
@@ -25756,16 +26123,16 @@
 	   * @returns The item without any additional fields.
 	   */
 	  _filterFields(item, fields) {
-	    var _context12;
+	    var _context11;
 	    if (!item) {
 	      // item is null
 	      return item;
 	    }
-	    return _reduceInstanceProperty(_context12 = _Array$isArray(fields) ?
+	    return _reduceInstanceProperty(_context11 = _Array$isArray(fields) ?
 	    // Use the supplied array
 	    fields :
 	    // Use the keys of the supplied object
-	    _Object$keys(fields)).call(_context12, (filteredItem, field) => {
+	    _Object$keys(fields)).call(_context11, (filteredItem, field) => {
 	      filteredItem[field] = item[field];
 	      return filteredItem;
 	    }, {});
@@ -25875,8 +26242,8 @@
 	   * @returns removedIds - The ids of all removed items.
 	   */
 	  clear(senderId) {
-	    var _context13;
-	    const ids = [..._keysInstanceProperty(_context13 = this._data).call(_context13)];
+	    var _context12;
+	    const ids = [..._keysInstanceProperty(_context12 = this._data).call(_context12)];
 	    const items = [];
 	    for (let i = 0, len = ids.length; i < len; i++) {
 	      items.push(this._data.get(ids[i]));
@@ -25897,8 +26264,8 @@
 	  max(field) {
 	    let max = null;
 	    let maxField = null;
-	    for (const item of _valuesInstanceProperty(_context14 = this._data).call(_context14)) {
-	      var _context14;
+	    for (const item of _valuesInstanceProperty(_context13 = this._data).call(_context13)) {
+	      var _context13;
 	      const itemField = item[field];
 	      if (typeof itemField === "number" && (maxField == null || itemField > maxField)) {
 	        max = item;
@@ -25915,8 +26282,8 @@
 	  min(field) {
 	    let min = null;
 	    let minField = null;
-	    for (const item of _valuesInstanceProperty(_context15 = this._data).call(_context15)) {
-	      var _context15;
+	    for (const item of _valuesInstanceProperty(_context14 = this._data).call(_context14)) {
+	      var _context14;
 	      const itemField = item[field];
 	      if (typeof itemField === "number" && (minField == null || itemField < minField)) {
 	        min = item;
@@ -26004,9 +26371,9 @@
 	        }
 	      });
 	    } else {
-	      var _context16;
+	      var _context15;
 	      return new DataStream({
-	        [_Symbol$iterator]: _bindInstanceProperty(_context16 = _entriesInstanceProperty(this._data)).call(_context16, this._data)
+	        [_Symbol$iterator]: _bindInstanceProperty(_context15 = _entriesInstanceProperty(this._data)).call(_context15, this._data)
 	      });
 	    }
 	  }
@@ -26067,7 +26434,7 @@
 	   * @param options - Options to configure this data view.
 	   */
 	  constructor(data, options) {
-	    var _context17;
+	    var _context16;
 	    super();
 	    /** @inheritDoc */
 	    _defineProperty(this, "length", 0);
@@ -26078,7 +26445,7 @@
 	    // ids of the items currently in memory (just contains a boolean true)
 	    _defineProperty(this, "_options", void 0);
 	    this._options = options || {};
-	    this._listener = _bindInstanceProperty(_context17 = this._onEvent).call(_context17, this);
+	    this._listener = _bindInstanceProperty(_context16 = this._onEvent).call(_context16, this);
 	    this.setData(data);
 	  }
 	  // TODO: implement a function .config() to dynamically update things like configured filter
@@ -26242,7 +26609,7 @@
 	  /** @inheritDoc */
 	  forEach(callback, options) {
 	    if (this._data) {
-	      var _context18;
+	      var _context17;
 	      const defaultFilter = _filterInstanceProperty(this._options);
 	      const optionsFilter = options && _filterInstanceProperty(options);
 	      let filter;
@@ -26257,7 +26624,7 @@
 	      } else {
 	        filter = defaultFilter;
 	      }
-	      _forEachInstanceProperty(_context18 = this._data).call(_context18, callback, {
+	      _forEachInstanceProperty(_context17 = this._data).call(_context17, callback, {
 	        filter: filter,
 	        order: options && options.order
 	      });
@@ -26266,7 +26633,7 @@
 	  /** @inheritDoc */
 	  map(callback, options) {
 	    if (this._data) {
-	      var _context19;
+	      var _context18;
 	      const defaultFilter = _filterInstanceProperty(this._options);
 	      const optionsFilter = options && _filterInstanceProperty(options);
 	      let filter;
@@ -26281,7 +26648,7 @@
 	      } else {
 	        filter = defaultFilter;
 	      }
-	      return _mapInstanceProperty(_context19 = this._data).call(_context19, callback, {
+	      return _mapInstanceProperty(_context18 = this._data).call(_context18, callback, {
 	        filter: filter,
 	        order: options && options.order
 	      });
@@ -26295,9 +26662,9 @@
 	  }
 	  /** @inheritDoc */
 	  stream(ids) {
-	    var _context20;
+	    var _context19;
 	    return this._data.stream(ids || {
-	      [_Symbol$iterator]: _bindInstanceProperty(_context20 = _keysInstanceProperty(this._ids)).call(_context20, this._ids)
+	      [_Symbol$iterator]: _bindInstanceProperty(_context19 = _keysInstanceProperty(this._ids)).call(_context19, this._ids)
 	    });
 	  }
 	  /**
@@ -27873,6 +28240,13 @@
 		    ) {
 		      return "";
 		    }
+		  } else if (name === "action" || name === "formaction") {
+		    // Only allow HTTP(S) or relative form URLs; the href/src data:image/ exception does not apply.
+		    // A relative URL's first segment cannot contain a colon; colons in queries and fragments are not schemes.
+		    value = _.trim(value);
+		    if (!/^https?:\/\//i.test(value) && /^[^/?#]*:/.test(value)) {
+		      return "";
+		    }
 		  } else if (name === "background") {
 		    // filter `background` attribute (maybe no use)
 		    // `javascript:`
@@ -28469,7 +28843,9 @@
 		function shallowCopyObject(obj) {
 		  var ret = {};
 		  for (var i in obj) {
-		    ret[i] = obj[i];
+		    if (Object.prototype.hasOwnProperty.call(obj, i)) {
+		      ret[i] = obj[i];
+		    }
 		  }
 		  return ret;
 		}
@@ -28477,15 +28853,55 @@
 		function keysToLowerCase(obj) {
 		  var ret = {};
 		  for (var i in obj) {
-		    if (Array.isArray(obj[i])) {
-		      ret[i.toLowerCase()] = obj[i].map(function (item) {
-		        return item.toLowerCase();
-		      });
-		    } else {
-		      ret[i.toLowerCase()] = obj[i];
+		    if (Object.prototype.hasOwnProperty.call(obj, i)) {
+		      if (Array.isArray(obj[i])) {
+		        ret[i.toLowerCase()] = obj[i].map(function (item) {
+		          return item.toLowerCase();
+		        });
+		      } else {
+		        ret[i.toLowerCase()] = obj[i];
+		      }
 		    }
 		  }
 		  return ret;
+		}
+
+		/**
+		 * Use a caller-supplied function only when it is an own property.
+		 * `undefined` and other non-functions fall back to the default.
+		 * Do not read the option with ||: a missing own property would still
+		 * resolve to a polluted Object.prototype.
+		 *
+		 * @param {Object} options
+		 * @param {String} key
+		 * @param {Function} fallback
+		 * @return {Function}
+		 */
+		function ownFunction(options, key, fallback) {
+		  if (Object.prototype.hasOwnProperty.call(options, key) && typeof options[key] === 'function') {
+		    return options[key];
+		  }
+		  return fallback;
+		}
+
+		/**
+		 * Read an own option when the caller actually provided a value.
+		 * null and undefined mean "not set". An own object, including {}, is explicit.
+		 * Do not read the option with ||: a missing own property would still
+		 * resolve to a polluted Object.prototype.
+		 *
+		 * @param {Object} options
+		 * @param {String} key
+		 * @return {*}
+		 */
+		function ownProvided(options, key) {
+		  if (!Object.prototype.hasOwnProperty.call(options, key)) {
+		    return;
+		  }
+		  if (options[key] === undefined || options[key] === null) {
+		    return;
+		  }
+		  return options[key];
 		}
 
 		/**
@@ -28500,34 +28916,38 @@
 		function FilterXSS(options) {
 		  options = shallowCopyObject(options || {});
 
-		  if (options.stripIgnoreTag) {
-		    if (options.onIgnoreTag) {
+		  if (Object.prototype.hasOwnProperty.call(options, 'stripIgnoreTag') && options.stripIgnoreTag) {
+		    if (Object.prototype.hasOwnProperty.call(options, 'onIgnoreTag') && options.onIgnoreTag) {
 		      console.error(
 		        'Notes: cannot use these two options "stripIgnoreTag" and "onIgnoreTag" at the same time'
 		      );
 		    }
 		    options.onIgnoreTag = DEFAULT.onIgnoreTagStripAll;
 		  }
-		  if (options.whiteList || options.allowList) {
-		    options.whiteList = keysToLowerCase(options.whiteList || options.allowList);
-		  } else {
+		  var wl = ownProvided(options, 'whiteList');
+		  if (wl === undefined) {
+		    wl = ownProvided(options, 'allowList');
+		  }
+		  if (wl === undefined) {
 		    options.whiteList = DEFAULT.whiteList;
+		  } else {
+		    options.whiteList = keysToLowerCase(wl);
 		  }
 
-		  this.attributeWrapSign = options.singleQuotedAttributeValue === true ? "'" : DEFAULT.attributeWrapSign;
+		  this.attributeWrapSign = Object.prototype.hasOwnProperty.call(options, 'singleQuotedAttributeValue') && options.singleQuotedAttributeValue === true ? "'" : DEFAULT.attributeWrapSign;
 
-		  options.onTag = options.onTag || DEFAULT.onTag;
-		  options.onTagAttr = options.onTagAttr || DEFAULT.onTagAttr;
-		  options.onIgnoreTag = options.onIgnoreTag || DEFAULT.onIgnoreTag;
-		  options.onIgnoreTagAttr = options.onIgnoreTagAttr || DEFAULT.onIgnoreTagAttr;
-		  options.safeAttrValue = options.safeAttrValue || DEFAULT.safeAttrValue;
-		  options.escapeHtml = options.escapeHtml || DEFAULT.escapeHtml;
+		  options.onTag = ownFunction(options, 'onTag', DEFAULT.onTag);
+		  options.onTagAttr = ownFunction(options, 'onTagAttr', DEFAULT.onTagAttr);
+		  options.onIgnoreTag = ownFunction(options, 'onIgnoreTag', DEFAULT.onIgnoreTag);
+		  options.onIgnoreTagAttr = ownFunction(options, 'onIgnoreTagAttr', DEFAULT.onIgnoreTagAttr);
+		  options.safeAttrValue = ownFunction(options, 'safeAttrValue', DEFAULT.safeAttrValue);
+		  options.escapeHtml = ownFunction(options, 'escapeHtml', DEFAULT.escapeHtml);
 		  this.options = options;
 
-		  if (options.css === false) {
+		  if (Object.prototype.hasOwnProperty.call(options, 'css') && options.css === false) {
 		    this.cssFilter = false;
 		  } else {
-		    options.css = options.css || {};
+		    options.css = Object.prototype.hasOwnProperty.call(options, 'css') ? options.css : {};
 		    this.cssFilter = new FilterCSS(options.css);
 		  }
 		}
@@ -28675,16 +29095,87 @@
 			  return xss.process(html);
 			}
 
+			/**
+			 * Filter XSS and return both the sanitized HTML and a list of removed elements.
+			 * Addresses feature request: https://github.com/leizongmin/js-xss/issues/284
+			 *
+			 * @param {String} html    - dirty HTML string to sanitize
+			 * @param {Object} options - same options as filterXSS()
+			 * @return {Object} { html: String, removed: Array }
+			 *
+			 * Each item in `removed` is one of:
+			 *   { type: "tag",  tag: "script", html: "<script>",  isClosing: false }
+			 *   { type: "attr", tag: "a",      attr: "onclick",   value: "evil()" }
+			 */
+			function filterXSSWithResult(html, options) {
+			  var removed = [];
+
+			  // Copy own properties only so the caller's object is not mutated.
+			  // for...in would also copy polluted prototype fields and turn them
+			  // into own properties, which FilterXSS would then trust.
+			  var opts = {};
+			  if (options) {
+			    for (var key in options) {
+			      if (Object.prototype.hasOwnProperty.call(options, key)) {
+			        opts[key] = options[key];
+			      }
+			    }
+			  }
+
+			  // Save any hooks the user may have already provided
+			  var originalOnIgnoreTag = opts.onIgnoreTag;
+			  var originalOnIgnoreTagAttr = opts.onIgnoreTagAttr;
+
+			  // Override onIgnoreTag to record removed tags
+			  opts.onIgnoreTag = function (tag, tagHtml, tagOptions) {
+			    removed.push({
+			      type: "tag",
+			      tag: tag,
+			      html: tagHtml,
+			      isClosing: !!(tagOptions && tagOptions.isClosing),
+			    });
+			    // Still call the user's original hook if they had one
+			    if (originalOnIgnoreTag) {
+			      return originalOnIgnoreTag(tag, tagHtml, tagOptions);
+			    }
+			  };
+
+			  // Override onIgnoreTagAttr to record removed attributes
+			  opts.onIgnoreTagAttr = function (tag, name, value, isWhiteAttr) {
+			    removed.push({
+			      type: "attr",
+			      tag: tag,
+			      attr: name,
+			      value: value,
+			    });
+			    // Still call the user's original hook if they had one
+			    if (originalOnIgnoreTagAttr) {
+			      return originalOnIgnoreTagAttr(tag, name, value, isWhiteAttr);
+			    }
+			  };
+
+			  var cleanHtml = filterXSS(html, opts);
+
+			  return {
+			    html: cleanHtml,
+			    removed: removed,
+			  };
+			}
 			exports = module.exports = filterXSS;
 			exports.filterXSS = filterXSS;
+			exports.filterXSSWithResult = filterXSSWithResult;
 			exports.FilterXSS = FilterXSS;
 
 			(function () {
 			  for (var i in DEFAULT) {
-			    exports[i] = DEFAULT[i];
+			    if (Object.prototype.hasOwnProperty.call(DEFAULT, i)) {
+			      exports[i] = DEFAULT[i];
+			    }
 			  }
 			  for (var j in parser) {
-			    exports[j] = parser[j];
+			    if (Object.prototype.hasOwnProperty.call(parser, j)) {
+			      exports[j] = parser[j];
+			    }
 			  }
 			})();
 
@@ -30038,7 +30529,11 @@
 	      this._addToSubgroup(item);
 	      this.orderSubgroups();
 	    }
-	    if (!_includesInstanceProperty(_context23 = this.visibleItems).call(_context23, item)) {
+
+	    // With clustering, the redraw that follows decides visibility: showing here
+	    // renders and measures each item before it is clustered (one forced layout per item).
+	    const deferToRedraw = this.itemSet.options.cluster && !item.isCluster;
+	    if (!deferToRedraw && !_includesInstanceProperty(_context23 = this.visibleItems).call(_context23, item)) {
 	      const range = this.itemSet.body.range; // TODO: not nice accessing the range like this
 	      this._checkIfVisible(item, this.visibleItems, range);
 	    }
@@ -36881,12 +37376,13 @@
 
 	  /**
 	   * get class name
+	   * @param {Date|Moment} [date=this.current] date used to calculate classes
 	   * @return {string} class name
 	   */
-	  getClassName() {
+	  getClassName(date) {
 	    var _context;
 	    const _moment = this.moment;
-	    const m = this.moment(this.current);
+	    const m = this.moment(date !== null && date !== void 0 ? date : this.current);
 	    const current = m.locale ? m.locale("en") : m.lang("en"); // old versions of moment have .lang() function
 	    const step = this.step;
 	    const classNames = [];
@@ -36961,6 +37457,7 @@
 	        classNames.push(_concatInstanceProperty(_context = "vis-h".concat(current.hours())).call(_context, this.step == 4 ? "-h" + (current.hours() + 4) : ""));
 	        classNames.push(today(current));
 	        classNames.push(even(current.hours()));
+	        classNames.push("vis-".concat(current.format("dddd").toLowerCase()));
 	        break;
 	      case "weekday":
 	        classNames.push("vis-".concat(current.format("dddd").toLowerCase()));
@@ -37648,7 +38145,7 @@
 	    this.hammer.on("panend", _bindInstanceProperty(_context5 = this._onDragEnd).call(_context5, this));
 	    this.hammer.get("pan").set({
 	      threshold: 5,
-	      direction: modifiedHammer.ALL
+	      direction: modifiedHammer.DIRECTION_ALL
 	    });
 	    // delay addition on item click for trackpads...
 	    this.hammer.get("press").set({
@@ -41048,7 +41545,7 @@
 	    }
 
 	    // if there are items:
-	    for (i = 0; i < groupIds.length; i++) {
+	    for (let i = 0; i < groupIds.length; i++) {
 	      if (!Object.prototype.hasOwnProperty.call(groupRanges, groupIds[i]) || groupRanges[groupIds[i]].ignore === true) continue;
 	      minVal = groupRanges[groupIds[i]].min;
 	      maxVal = groupRanges[groupIds[i]].max;
@@ -41094,7 +41591,7 @@
 
 	  // clean the accumulated lists
 	  var tempGroups = ["__barStackLeft", "__barStackRight", "__lineStackLeft", "__lineStackRight"];
-	  for (i = 0; i < tempGroups.length; i++) {
+	  for (let i = 0; i < tempGroups.length; i++) {
 	    if (_indexOfInstanceProperty(groupIds).call(groupIds, tempGroups[i]) != -1) {
 	      _spliceInstanceProperty(groupIds).call(groupIds, _indexOfInstanceProperty(groupIds).call(groupIds, tempGroups[i]), 1);
 	    }
@@ -41167,6 +41664,104 @@
 	  }
 	  group.setZeroPosition(Math.min(svgHeight, axis.convertValue(0)));
 	};
+
+	var es_string_startsWith = {};
+
+	var hasRequiredEs_string_startsWith;
+
+	function requireEs_string_startsWith () {
+		if (hasRequiredEs_string_startsWith) return es_string_startsWith;
+		hasRequiredEs_string_startsWith = 1;
+		var $ = /*@__PURE__*/ require_export();
+		var uncurryThis = /*@__PURE__*/ requireFunctionUncurryThisClause();
+		var getOwnPropertyDescriptor = /*@__PURE__*/ requireObjectGetOwnPropertyDescriptor().f;
+		var toLength = /*@__PURE__*/ requireToLength();
+		var toString = /*@__PURE__*/ requireToString();
+		var notARegExp = /*@__PURE__*/ requireNotARegexp();
+		var requireObjectCoercible = /*@__PURE__*/ requireRequireObjectCoercible();
+		var correctIsRegExpLogic = /*@__PURE__*/ requireCorrectIsRegexpLogic();
+		var IS_PURE = /*@__PURE__*/ requireIsPure();
+
+		var stringSlice = uncurryThis(''.slice);
+		var min = Math.min;
+
+		var CORRECT_IS_REGEXP_LOGIC = correctIsRegExpLogic('startsWith');
+		// https://github.com/zloirock/core-js/pull/702
+		var MDN_POLYFILL_BUG = !IS_PURE && !CORRECT_IS_REGEXP_LOGIC && !!function () {
+		  var descriptor = getOwnPropertyDescriptor(String.prototype, 'startsWith');
+		  return descriptor && !descriptor.writable;
+		}();
+
+		// `String.prototype.startsWith` method
+		// https://tc39.es/ecma262/#sec-string.prototype.startswith
+		$({ target: 'String', proto: true, forced: !MDN_POLYFILL_BUG && !CORRECT_IS_REGEXP_LOGIC }, {
+		  startsWith: function startsWith(searchString /* , position = 0 */) {
+		    var that = toString(requireObjectCoercible(this));
+		    notARegExp(searchString);
+		    var search = toString(searchString);
+		    var index = toLength(min(arguments.length > 1 ? arguments[1] : undefined, that.length));
+		    return stringSlice(that, index, index + search.length) === search;
+		  }
+		});
+		return es_string_startsWith;
+	}
+
+	var startsWith$3;
+	var hasRequiredStartsWith$3;
+
+	function requireStartsWith$3 () {
+		if (hasRequiredStartsWith$3) return startsWith$3;
+		hasRequiredStartsWith$3 = 1;
+		requireEs_string_startsWith();
+		var getBuiltInPrototypeMethod = /*@__PURE__*/ requireGetBuiltInPrototypeMethod();
+
+		startsWith$3 = getBuiltInPrototypeMethod('String', 'startsWith');
+		return startsWith$3;
+	}
+
+	var startsWith$2;
+	var hasRequiredStartsWith$2;
+
+	function requireStartsWith$2 () {
+		if (hasRequiredStartsWith$2) return startsWith$2;
+		hasRequiredStartsWith$2 = 1;
+		var isPrototypeOf = /*@__PURE__*/ requireObjectIsPrototypeOf();
+		var method = /*@__PURE__*/ requireStartsWith$3();
+
+		var StringPrototype = String.prototype;
+
+		startsWith$2 = function (it) {
+		  var own = it.startsWith;
+		  return typeof it == 'string' || it === StringPrototype
+		    || (isPrototypeOf(StringPrototype, it) && own === StringPrototype.startsWith) ? method : own;
+		};
+		return startsWith$2;
+	}
+
+	var startsWith$1;
+	var hasRequiredStartsWith$1;
+
+	function requireStartsWith$1 () {
+		if (hasRequiredStartsWith$1) return startsWith$1;
+		hasRequiredStartsWith$1 = 1;
+		var parent = /*@__PURE__*/ requireStartsWith$2();
+
+		startsWith$1 = parent;
+		return startsWith$1;
+	}
+
+	var startsWith;
+	var hasRequiredStartsWith;
+
+	function requireStartsWith () {
+		if (hasRequiredStartsWith) return startsWith;
+		hasRequiredStartsWith = 1;
+		startsWith = /*@__PURE__*/ requireStartsWith$1();
+		return startsWith;
+	}
+
+	var startsWithExports = requireStartsWith();
+	var _startsWithInstanceProperty = /*@__PURE__*/getDefaultExportFromCjs(startsWithExports);
 
 	/** A horizontal time axis */
 	class TimeAxis extends Component {
@@ -41378,6 +41973,7 @@
 	    let count = 0;
 	    const MAX = 1000;
 	    let className;
+	    let leftClassName;
 	    step.start();
 	    next = step.getCurrent();
 	    xNext = this.body.util.toScreen(next);
@@ -41392,6 +41988,9 @@
 	      xNext = this.body.util.toScreen(next);
 	      prevWidth = width;
 	      width = xNext - x;
+	      if (leftClassName == undefined && xNext > 0) {
+	        leftClassName = className;
+	      }
 	      switch (step.scale) {
 	        case "week":
 	          showMinorGrid = true;
@@ -41436,7 +42035,10 @@
 	      const leftText = step.getLabelMajor(leftTime);
 	      const widthText = leftText.length * (this.props.majorCharWidth || 10) + 10;
 	      if (xFirstMajorLabel == undefined || widthText < xFirstMajorLabel) {
-	        this._repaintMajorText(0, leftText, orientation, className);
+	        var _context, _context2;
+	        const dateClassName = step.getClassName(leftTime);
+	        const groupedClassNames = _filterInstanceProperty(_context = (leftClassName || className).split(" ")).call(_context, name => _startsWithInstanceProperty(name).call(name, "vis-h") || name === "vis-even" || name === "vis-odd");
+	        this._repaintMajorText(0, leftText, orientation, [..._filterInstanceProperty(_context2 = dateClassName.split(" ")).call(_context2, name => !_startsWithInstanceProperty(name).call(name, "vis-h") && name !== "vis-even" && name !== "vis-odd"), ...groupedClassNames].join(" "));
 	      }
 	    }
 
@@ -41517,10 +42119,10 @@
 	   * @private
 	   */
 	  _setXY(label, x, y) {
-	    var _context;
+	    var _context3;
 	    // If rtl is true, inverse x.
 	    const directionX = this.options.rtl ? x * -1 : x;
-	    label.style.transform = _concatInstanceProperty(_context = "translate(".concat(directionX, "px, ")).call(_context, y, "px)");
+	    label.style.transform = _concatInstanceProperty(_context3 = "translate(".concat(directionX, "px, ")).call(_context3, y, "px)");
 	  }
 
 	  /**
@@ -41533,7 +42135,7 @@
 	   * @private
 	   */
 	  _repaintMinorLine(left, width, orientation, className) {
-	    var _context2;
+	    var _context4;
 	    // reuse redundant line
 	    let line = this.dom.redundant.lines.shift();
 	    if (!line) {
@@ -41548,7 +42150,7 @@
 	    let y = orientation == "top" ? props.majorLabelHeight : this.body.domProps.top.height;
 	    let x = left - props.minorLineWidth / 2;
 	    this._setXY(line, x, y);
-	    line.className = _concatInstanceProperty(_context2 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-minor ")).call(_context2, className);
+	    line.className = _concatInstanceProperty(_context4 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-minor ")).call(_context4, className);
 	    return line;
 	  }
 
@@ -41562,7 +42164,7 @@
 	   * @private
 	   */
 	  _repaintMajorLine(left, width, orientation, className) {
-	    var _context3;
+	    var _context5;
 	    // reuse redundant line
 	    let line = this.dom.redundant.lines.shift();
 	    if (!line) {
@@ -41577,7 +42179,7 @@
 	    let y = orientation == "top" ? 0 : this.body.domProps.top.height;
 	    let x = left - props.majorLineWidth / 2;
 	    this._setXY(line, x, y);
-	    line.className = _concatInstanceProperty(_context3 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-major ")).call(_context3, className);
+	    line.className = _concatInstanceProperty(_context5 = "vis-grid ".concat(this.options.rtl ? "vis-vertical-rtl" : "vis-vertical", " vis-major ")).call(_context5, className);
 	    return line;
 	  }
 
